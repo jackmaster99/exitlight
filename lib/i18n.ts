@@ -49,6 +49,8 @@ export const UI = {
     docs: "endpoint docs",
     view: "see it on GeckoTerminal",
     sampleSell: "Sell size to test",
+    youGet: (got: string, impact: string) => `You'd get ~${got} back (−${impact}).`,
+    veryNew: "Very new token",
     estimate: "estimate",
     wallet: "Your wallet",
     walletIntro: (n: number, via: string) => `${n} token${n === 1 ? "" : "s"} found (listed via ${via}). Each holding is tested with a sale of its full current value.`,
@@ -100,6 +102,8 @@ export const UI = {
     docs: "documentação do endpoint",
     view: "ver no GeckoTerminal",
     sampleSell: "Valor de venda para testar",
+    youGet: (got: string, impact: string) => `Você receberia cerca de ${got} (−${impact}).`,
+    veryNew: "Token muito novo",
     estimate: "estimativa",
     wallet: "Sua carteira",
     walletIntro: (n: number, via: string) => `${n} token${n === 1 ? "" : "s"} encontrado${n === 1 ? "" : "s"} (lista via ${via}). Cada posição é testada com a venda do valor total que você tem hoje.`,
@@ -133,8 +137,10 @@ export const SIGNAL_TITLE: Record<SignalId, Record<Lang, string>> = {
   freeze: { en: "Can the creator freeze your tokens?", pt: "O criador pode congelar seus tokens?" },
   honeypot: { en: "Honeypot check", pt: "Checagem de armadilha (honeypot)" },
   holders: { en: "Who holds it", pt: "Quem tem o token" },
-  sells: { en: "Are people selling?", pt: "As pessoas estão conseguindo vender?" },
+  sells: { en: "Did others manage to sell?", pt: "Os outros conseguiram vender?" },
   gtscore: { en: "GeckoTerminal score", pt: "Nota GeckoTerminal" },
+  liqdrop: { en: "Is the market drying up?", pt: "O mercado está secando?" },
+  insider: { en: "Is the creator or a big holder selling?", pt: "O criador ou um grande dono está vendendo?" },
 };
 
 /** Headline value + one plain sentence for a signal. */
@@ -144,6 +150,7 @@ export function describe(s: Signal, lang: Lang): { value: string; text: string }
   switch (s.id) {
     case "liquidity": {
       const v = s.value as number | null;
+      if (v == null && s.extra?.reason === "unavailable") return { value: "—", text: pt ? "Não deu pra carregar os pools agora. Não inventamos um número." : "We couldn't load pool data just now. We aren't guessing a number." };
       if (v == null) return { value: "—", text: pt ? "Não achamos nenhum pool de negociação. Sem pool, não tem pra quem vender." : "We found no trading pool. With no pool, there is nobody to sell to." };
       const val = usd(v, lang);
       return { value: val, text:
@@ -154,12 +161,14 @@ export function describe(s: Signal, lang: Lang): { value: string; text: string }
     case "slippage": {
       const v = s.value as number | null;
       const sell = usd(Number(s.extra?.sellUsd ?? 0), lang);
+      if (v == null && s.extra?.reason === "unavailable") return { value: "—", text: pt ? "Não deu pra estimar o que você receberia: os dados do pool não chegaram." : "We couldn't estimate what you'd get back: pool data didn't arrive." };
       if (v == null) return { value: "—", text: pt ? "Sem pool, não dá pra estimar." : "No pool, so no estimate." };
       const p = fmtPct(v, lang);
-      return { value: `≈ ${p}`, text:
-        L === "green" ? (pt ? `Vendendo ${sell}, você perderia cerca de ${p} só no impacto de preço.` : `Selling ${sell}, you'd lose about ${p} to price impact.`)
-        : L === "yellow" ? (pt ? `Vendendo ${sell}, cerca de ${p} ficaria pelo caminho no impacto de preço.` : `Selling ${sell}, about ${p} would be lost to price impact.`)
-        : (pt ? `Vendendo ${sell}, você perderia cerca de ${p} no impacto de preço. Caro demais.` : `Selling ${sell}, you'd lose about ${p} to price impact. That's very expensive.`) };
+      const got = s.extra?.proceedsUsd != null ? usd(Number(s.extra.proceedsUsd), lang) : null;
+      return { value: got ? `~${got}` : `≈ ${p}`, text:
+        L === "green" ? (pt ? `Vendendo ${sell}, você receberia cerca de ${got ?? "—"} (−${p} de impacto de preço).` : `Selling ${sell}, you'd get ~${got ?? "—"} back (−${p} price impact).`)
+        : L === "yellow" ? (pt ? `Vendendo ${sell}, você receberia cerca de ${got ?? "—"} (−${p} no impacto de preço).` : `Selling ${sell}, you'd get ~${got ?? "—"} back (−${p} price impact).`)
+        : (pt ? `Vendendo ${sell}, você receberia só cerca de ${got ?? "—"} (−${p} no impacto de preço). Caro demais.` : `Selling ${sell}, you'd get only ~${got ?? "—"} back (−${p} price impact). That's very expensive.`) };
     }
     case "age": {
       const v = s.value as number | null;
@@ -196,19 +205,43 @@ export function describe(s: Signal, lang: Lang): { value: string; text: string }
     }
     case "sells": {
       const reason = s.extra?.reason;
-      const b = s.extra?.buys ?? 0, se = s.extra?.sells ?? 0;
-      if (reason === "unavailable") return { value: "—", text: pt ? "Negociações recentes indisponíveis." : "Recent trades not available." };
+      const b = s.extra?.buys ?? 0, se = s.extra?.sells ?? 0, u = Number(s.extra?.uniqueSellers ?? 0);
+      if (reason === "unavailable") return { value: "—", text: pt ? "Negociações recentes indisponíveis. Não inventamos um número." : "Recent trades not available. We aren't guessing a number." };
       if (reason === "no_trades") return { value: pt ? "Parado" : "Dead", text: pt ? "Nenhuma negociação nas últimas 24h. Ninguém está comprando nem vendendo." : "No trades in the last 24h. Nobody is buying or selling." };
       if (reason === "no_sells") return { value: pt ? "0 vendas" : "0 sells", text: pt ? `${b} compras e nenhuma venda em 24h. Isso pode significar que ninguém consegue vender.` : `${b} buys and zero sells in 24h. That can mean nobody is able to sell.` };
       const share = pct(s.value as number, lang);
+      const who = u > 0 ? (pt ? ` ${se} vendas de ${u} carteira${u === 1 ? "" : "s"} diferente${u === 1 ? "" : "s"} nas últimas 24h.` : ` ${se} successful sell${se === 1 ? "" : "s"} from ${u} unique wallet${u === 1 ? "" : "s"} in the last 24 hours.`) : "";
       return { value: pt ? `${se} vendas / ${b} compras` : `${se} sells / ${b} buys`, text:
-        L === "yellow" ? (pt ? `${share} do volume recente é venda. Muita gente saindo, o preço pode estar caindo.` : `${share} of recent volume is selling. Lots of people are exiting; the price may be falling.`)
-        : (pt ? `Pessoas estão vendendo normalmente (${share} do volume recente é venda).` : `People are selling normally (${share} of recent volume is sells).`) };
+        L === "yellow" ? (pt ? `${share} do volume recente é venda. Muita gente saindo, o preço pode estar caindo.` : `${share} of recent volume is selling. Lots of people are exiting; the price may be falling.`) + who
+        : (pt ? `Sim: pessoas estão conseguindo vender (${share} do volume recente é venda).` : `Yes: people are managing to sell (${share} of recent volume is sells).`) + who };
     }
     case "gtscore": {
       const v = s.value as number | null;
       if (v == null) return { value: "—", text: pt ? "Nota indisponível." : "Score not available." };
       return { value: `${v}/100`, text: pt ? "Nota geral do GeckoTerminal sobre pool, transações, criação, informações e donos." : "GeckoTerminal's overall score for pool, transactions, creation, info and holders." };
+    }
+    case "liqdrop": {
+      const v = s.value as number | null;
+      if (v == null) return { value: "—", text: pt ? "Não deu pra ver se o movimento do pool caiu: o histórico não chegou. Não inventamos um número." : "We couldn't tell if pool activity dropped: the history didn't arrive. We aren't guessing a number." };
+      const p = fmtPct(Math.abs(v), lang);
+      const signed = v > 0 ? (pt ? `+${p}` : `+${p}`) : `−${p}`;
+      return { value: signed, text:
+        L === "red" ? (pt ? `O volume do pool nas últimas 6h caiu ${p} em relação às 18h anteriores. O mercado pode estar secando.` : `Pool volume in the last 6 hours is down ${p} versus the previous 18 hours. The market may be drying up.`)
+        : L === "yellow" ? (pt ? `O volume do pool nas últimas 6h caiu ${p} em relação às 18h anteriores.` : `Pool volume in the last 6 hours is down ${p} versus the previous 18 hours.`)
+        : (pt ? `O volume do pool nas últimas 6h está estável ou maior (− não caiu; variação ${signed} vs. as 18h anteriores).` : `Pool volume in the last 6 hours is steady or higher (change ${signed} vs. the previous 18 hours).`) };
+    }
+    case "insider": {
+      const v = s.value as number | null;
+      if (v == null) return { value: "—", text: pt ? "Não deu pra cruzar vendas recentes com o criador ou os maiores donos." : "We couldn't match recent sells to the creator or large holders." };
+      const c = Number(s.extra?.creator ?? 0), th = Number(s.extra?.topHolders ?? 0);
+      if (v === 0) return { value: pt ? "Não vimos" : "None seen", text: pt ? "Nas vendas recentes, não apareceu o criador nem um grande dono (fora pools)." : "In recent sells, we didn't see the creator or a large holder (excluding pools)." };
+      const bits = [];
+      if (c) bits.push(pt ? `${c} venda${c === 1 ? "" : "s"} do criador` : `${c} sell${c === 1 ? "" : "s"} from the creator`);
+      if (th) bits.push(pt ? `${th} de um grande dono` : `${th} from a large holder`);
+      const who = bits.join(pt ? " e " : " and ");
+      return { value: String(v), text: L === "red"
+        ? (pt ? `Alerta: ${who} nas últimas 24h. Quem criou ou concentra tokens está saindo.` : `Warning: ${who} in the last 24 hours. The creator or a concentrated holder is exiting.`)
+        : (pt ? `Atenção: ${who} nas últimas 24h.` : `Attention: ${who} in the last 24 hours.`) };
     }
   }
 }

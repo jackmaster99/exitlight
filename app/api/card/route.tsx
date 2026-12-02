@@ -2,7 +2,7 @@
 import { ImageResponse } from "next/og";
 import { analyzeToken } from "@/lib/analyze";
 import { isSolanaAddress } from "@/lib/solana";
-import { UI, SIGNAL_TITLE, describe } from "@/lib/i18n";
+import { UI, SIGNAL_TITLE, describe, usd, fmtPct } from "@/lib/i18n";
 import type { Lang } from "@/lib/types";
 import { isLang, langFromAccept } from "@/lib/lang";
 
@@ -24,28 +24,86 @@ export async function GET(req: Request) {
     return new Response("unavailable", { status: 502 });
   }
   const color = COLORS[r.verdict.level];
-  const top = r.signals.filter((s) => s.level !== "unknown").sort((a, b) => rank(a.level) - rank(b.level)).slice(0, 4);
+  const top = r.signals.filter((s) => s.level !== "unknown").sort((a, b) => rank(a.level) - rank(b.level)).slice(0, 3);
+  const slip = r.signals.find((s) => s.id === "slippage");
+  const proceeds = slip?.extra?.proceedsUsd;
+  const impact = typeof slip?.value === "number" ? slip.value : null;
+  const youGet = proceeds != null && impact != null ? t.youGet(usd(Number(proceeds), lang), fmtPct(impact, lang)) : null;
+  const lamps: Array<"green" | "yellow" | "red"> = ["green", "yellow", "red"];
   return new ImageResponse(
     (
-      <div style={{ width: "100%", height: "100%", display: "flex", flexDirection: "column", background: "#0b0f17", color: "#e5e7eb", padding: 56, fontFamily: "sans-serif" }}>
-        <div style={{ display: "flex", fontSize: 26, color: "#94a3b8", letterSpacing: "-0.02em" }}>{t.brand} · {t.title}</div>
-        <div style={{ display: "flex", alignItems: "center", marginTop: 18 }}>
-          <div style={{ width: 54, height: 54, borderRadius: 27, background: color, marginRight: 22, display: "flex" }} />
-          <div style={{ display: "flex", fontSize: 58, fontWeight: 700 }}>{r.meta.symbol}</div>
-          <div style={{ display: "flex", fontSize: 30, color: "#94a3b8", marginLeft: 18 }}>{r.meta.name.slice(0, 28)}</div>
+      <div
+        style={{
+          width: "100%",
+          height: "100%",
+          display: "flex",
+          flexDirection: "column",
+          background: "linear-gradient(180deg, #101828 0%, #0b0f17 55%)",
+          color: "#e5e7eb",
+          padding: "48px 56px 40px",
+          fontFamily: "sans-serif",
+          borderTop: `10px solid ${color}`,
+        }}
+      >
+        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
+          <div style={{ display: "flex", alignItems: "center" }}>
+            {lamps.map((l) => (
+              <div
+                key={l}
+                style={{
+                  width: l === r.verdict.level ? 22 : 14,
+                  height: l === r.verdict.level ? 22 : 14,
+                  borderRadius: 11,
+                  background: COLORS[l],
+                  marginRight: 8,
+                  opacity: l === r.verdict.level ? 1 : 0.35,
+                  display: "flex",
+                }}
+              />
+            ))}
+            <div style={{ display: "flex", fontSize: 28, fontWeight: 700, letterSpacing: "-0.03em", marginLeft: 8 }}>{t.brand}</div>
+          </div>
+          <div style={{ display: "flex", fontSize: 22, color: "#94a3b8" }}>{t.title}</div>
         </div>
-        <div style={{ display: "flex", fontSize: 50, fontWeight: 700, color, marginTop: 22 }}>{t.verdict[r.verdict.level]}</div>
-        <div style={{ display: "flex", flexDirection: "column", marginTop: 26 }}>
+
+        <div style={{ display: "flex", alignItems: "center", marginTop: 28 }}>
+          <div style={{ width: 64, height: 64, borderRadius: 32, background: color, boxShadow: `0 0 28px ${color}`, marginRight: 22, display: "flex" }} />
+          <div style={{ display: "flex", flexDirection: "column" }}>
+            <div style={{ display: "flex", fontSize: 56, fontWeight: 800, letterSpacing: "-0.03em", lineHeight: 1 }}>{r.meta.symbol}</div>
+            <div style={{ display: "flex", fontSize: 24, color: "#94a3b8", marginTop: 6 }}>{r.meta.name.slice(0, 36)}</div>
+          </div>
+        </div>
+
+        <div style={{ display: "flex", fontSize: 40, fontWeight: 700, color, marginTop: 22, letterSpacing: "-0.02em" }}>{t.verdict[r.verdict.level]}</div>
+        {youGet && (
+          <div style={{ display: "flex", fontSize: 28, fontWeight: 600, color: "#e5e7eb", marginTop: 8 }}>{youGet.replace("≈", "~")}</div>
+        )}
+
+        <div style={{ display: "flex", marginTop: 22, gap: 18 }}>
           {top.map((s) => (
-            <div key={s.id} style={{ display: "flex", fontSize: 28, marginTop: 8 }}>
-              <div style={{ width: 16, height: 16, borderRadius: 8, background: COLORS[s.level], marginRight: 16, marginTop: 10, display: "flex" }} />
-              <div style={{ display: "flex", color: "#cbd5e1" }}>{SIGNAL_TITLE[s.id][lang]}:</div>
-              <div style={{ display: "flex", marginLeft: 10, fontWeight: 700 }}>{describe(s, lang).value.replace("≈", "~")}</div>
+            <div
+              key={s.id}
+              style={{
+                display: "flex",
+                flexDirection: "column",
+                flex: 1,
+                background: "#121826",
+                border: "1px solid #243049",
+                borderRadius: 16,
+                padding: "14px 16px",
+              }}
+            >
+              <div style={{ display: "flex", alignItems: "center" }}>
+                <div style={{ width: 12, height: 12, borderRadius: 6, background: COLORS[s.level], marginRight: 8, display: "flex" }} />
+                <div style={{ display: "flex", fontSize: 18, color: "#94a3b8" }}>{SIGNAL_TITLE[s.id][lang]}</div>
+              </div>
+              <div style={{ display: "flex", fontSize: 26, fontWeight: 700, marginTop: 8 }}>{describe(s, lang).value.replace("≈", "~")}</div>
             </div>
           ))}
         </div>
-        <div style={{ display: "flex", marginTop: "auto", justifyContent: "space-between", fontSize: 22, color: "#64748b" }}>
-          <div style={{ display: "flex" }}>{t.attribution}</div>
+
+        <div style={{ display: "flex", marginTop: "auto", justifyContent: "space-between", fontSize: 20, color: "#64748b" }}>
+          <div style={{ display: "flex" }}>{t.attribution} · exitlight.netlify.app</div>
           <div style={{ display: "flex" }}>{lang === "pt" ? "Não é recomendação de investimento" : "Not financial advice"}</div>
         </div>
       </div>

@@ -2,7 +2,7 @@
 import { cgGet, gtPoolUrl, gtTokenUrl } from "./cg";
 import { getConfig } from "./config";
 import { evaluate } from "./rules";
-import type { Facts, Source, TokenReport } from "./types";
+import type { Facts, InsiderSells, Source, TokenReport, Trades24h } from "./types";
 
 const num = (v: unknown): number | null => {
   const n = typeof v === "string" ? parseFloat(v) : typeof v === "number" ? v : NaN;
@@ -13,16 +13,57 @@ const yn = (v: unknown): "yes" | "no" | null => (v === "yes" || v === true ? "ye
 export const DEFAULT_SAMPLE_SELL_USD = 500;
 const capped = (v: number | null, cap: number | null) => (v == null ? null : cap == null ? v : Math.min(v, cap));
 
+const POOLISH = /pool|lp\b|liquidity|amm\b|dex\b|exchange|cex\b|binance|coinbase|okx|bybit|kraken|market\s*maker/i;
+
+function isPoolish(address: string, label: unknown, poolAddress: string | null, mint: string): boolean {
+  if (!address || address === mint || (poolAddress && address === poolAddress)) return true;
+  return POOLISH.test(String(label ?? ""));
+}
+
+/** 6h volume vs the previous 18h, as a percent change against a 6h baseline (prev18 / 3). */
+export function volumeTrendFromOhlcv(
+  ohlcvList: unknown,
+  nowIso: string,
+): { changePct: number; last6: number; prev18: number } | null {
+  if (!Array.isArray(ohlcvList)) return null;
+  const rows: { ts: number; vol: number }[] = [];
+  for (const row of ohlcvList) {
+    if (!Array.isArray(row) || row.length < 6) continue;
+    const rawTs = Number(row[0]);
+    const vol = Number(row[5]);
+    if (!Number.isFinite(rawTs) || !Number.isFinite(vol)) continue;
+    rows.push({ ts: rawTs > 1e12 ? rawTs : rawTs * 1000, vol });
+  }
+  if (rows.length < 12) return null;
+  const now = Date.parse(nowIso);
+  if (!Number.isFinite(now)) return null;
+  const h = 3_600_000;
+  let last6 = 0;
+  let prev18 = 0;
+  for (const r of rows) {
+    if (r.ts > now - 6 * h && r.ts <= now) last6 += r.vol;
+    else if (r.ts > now - 24 * h && r.ts <= now - 6 * h) prev18 += r.vol;
+  }
+  if (prev18 < 1000) return null;
+  const baseline6 = prev18 / 3;
+  return { changePct: ((last6 - baseline6) / baseline6) * 100, last6, prev18 };
+}
+
 export async function analyzeToken(mint: string, opts: { sampleSellUsd?: number; includeTrades?: boolean; now?: string } = {}): Promise<TokenReport> {
   const cfg = getConfig();
   const sources: TokenReport["sources"] = {};
   const N = "/networks/solana";
+  const now = opts.now ?? new Date().toISOString();
 
-  const [info, pools, tokenData] = await Promise.all([
+  const [info, poolsRes, tokenData] = await Promise.all([
     cgGet(`${N}/tokens/${mint}/info`, "token-info"),
-    cgGet(`${N}/tokens/${mint}/pools`, "token-pools", { page: "1" }).catch(() => null),
+    cgGet(`${N}/tokens/${mint}/pools`, "token-pools", { page: "1" })
+      .then((r) => ({ ok: true as const, r }))
+      .catch(() => ({ ok: false as const, r: null })),
     cgGet(`${N}/tokens/${mint}`, "token-data").catch(() => null),
   ]);
+  const poolsAvailable = poolsRes.ok;
+  const pools = poolsRes.r;
   // CoinGecko's token-level reserve. A single pool's reserve_in_usd can be inflated by a
   // worthless quote token (copycat pools do this), so we never trust a pool above this cap.
   const tokenReserve = num(tokenData?.json?.data?.attributes?.total_reserve_in_usd);
@@ -42,40 +83,89 @@ export async function analyzeToken(mint: string, opts: { sampleSellUsd?: number;
   }
   if (pools) sources.pools = { ...pools.source, view: best ? gtPoolUrl(best.attributes.address) : gtTokenUrl(mint) };
 
-  // Recent trades on the best exit pool: count sells/buys of THIS token.
-  let trades24h: Facts["trades24h"] = null;
-  if (best && opts.includeTrades !== false) {
-    const t = await cgGet(`${N}/pools/${best.attributes.address}/trades`, "pool-trades").catch(() => null);
-    if (t) {
-      sources.trades = { ...t.source, view: gtPoolUrl(best.attributes.address) };
-      const cutoff = Date.parse(opts.now ?? new Date().toISOString()) - 86_400_000;
-      const agg = { buys: 0, sells: 0, buyUsd: 0, sellUsd: 0 };
-      for (const tr of t.json?.data ?? []) {
-        const x = tr.attributes ?? {};
-        if (Date.parse(x.block_timestamp) < cutoff) continue;
-        const usd = num(x.volume_in_usd) ?? 0;
-        if (x.from_token_address === mint) { agg.sells++; agg.sellUsd += usd; }
-        else if (x.to_token_address === mint) { agg.buys++; agg.buyUsd += usd; }
+  const poolAddress: string | null = best?.attributes?.address ?? null;
+  const wantTrades = Boolean(best && opts.includeTrades !== false);
+  const [tradesRes, ohlcvRes, holdersRes] = await Promise.all([
+    wantTrades ? cgGet(`${N}/pools/${poolAddress}/trades`, "pool-trades").catch(() => null) : Promise.resolve(null),
+    poolAddress
+      ? cgGet(`${N}/pools/${poolAddress}/ohlcv/hour`, "pool-ohlcv", { limit: "24", currency: "usd" }).catch(() => null)
+      : Promise.resolve(null),
+    cfg.keyed ? cgGet(`${N}/tokens/${mint}/top_holders`, "top-holders").catch(() => null) : Promise.resolve(null),
+  ]);
+
+  let trades24h: Trades24h | null = null;
+  const sellerAddrs: string[] = [];
+  if (tradesRes) {
+    sources.trades = { ...tradesRes.source, view: poolAddress ? gtPoolUrl(poolAddress) : gtTokenUrl(mint) };
+    const cutoff = Date.parse(now) - 86_400_000;
+    const unique = new Set<string>();
+    const agg = { buys: 0, sells: 0, buyUsd: 0, sellUsd: 0, uniqueSellers: 0 };
+    for (const tr of tradesRes.json?.data ?? []) {
+      const x = tr.attributes ?? {};
+      if (Date.parse(x.block_timestamp) < cutoff) continue;
+      const usd = num(x.volume_in_usd) ?? 0;
+      if (x.from_token_address === mint) {
+        agg.sells++;
+        agg.sellUsd += usd;
+        const who = String(x.tx_from_address || "");
+        if (who) {
+          unique.add(who);
+          sellerAddrs.push(who);
+        }
+      } else if (x.to_token_address === mint) {
+        agg.buys++;
+        agg.buyUsd += usd;
       }
-      trades24h = agg;
+    }
+    agg.uniqueSellers = unique.size;
+    trades24h = agg;
+  }
+
+  let topHolderPct: number | null = null;
+  const watchHolders: string[] = [];
+  const holderList: any[] = holdersRes?.json?.data?.attributes?.holders ?? holdersRes?.json?.data ?? [];
+  if (holdersRes && Array.isArray(holderList) && holderList.length) {
+    sources.holders = { ...holdersRes.source, view: gtTokenUrl(mint) };
+    const first = holderList[0];
+    topHolderPct = num(first?.percentage ?? first?.attributes?.percentage);
+    for (const h of holderList.slice(0, 8)) {
+      const addr = String(h?.address ?? h?.attributes?.address ?? "");
+      const label = h?.label ?? h?.attributes?.label;
+      if (addr && !isPoolish(addr, label, poolAddress, mint)) watchHolders.push(addr);
     }
   }
 
-  // Largest single holder (Analyst plan endpoint). Skipped in keyless mode.
-  let topHolderPct: number | null = null;
-  if (cfg.keyed) {
-    const h = await cgGet(`${N}/tokens/${mint}/top_holders`, "top-holders").catch(() => null);
-    const list: any[] = h?.json?.data?.attributes?.holders ?? [];
-    if (h && list.length) {
-      sources.holders = { ...h.source, view: gtTokenUrl(mint) };
-      topHolderPct = num(list[0]?.percentage);
+  let volumeChangePct: number | null = null;
+  let volumeLast6hUsd: number | null = null;
+  let volumePrev18hUsd: number | null = null;
+  if (ohlcvRes) {
+    sources.ohlcv = { ...ohlcvRes.source, view: poolAddress ? gtPoolUrl(poolAddress) : gtTokenUrl(mint) };
+    const trend = volumeTrendFromOhlcv(ohlcvRes.json?.data?.attributes?.ohlcv_list, now);
+    if (trend) {
+      volumeChangePct = trend.changePct;
+      volumeLast6hUsd = trend.last6;
+      volumePrev18hUsd = trend.prev18;
     }
+  }
+
+  const creator = typeof a.developer_address === "string" && a.developer_address.length > 20 ? a.developer_address : null;
+  let insiderSells: InsiderSells | null = null;
+  if (trades24h && (creator || watchHolders.length)) {
+    const creatorSet = new Set(creator ? [creator] : []);
+    const holderSet = new Set(watchHolders.filter((w) => !creatorSet.has(w)));
+    let c = 0;
+    let t = 0;
+    for (const who of sellerAddrs) {
+      if (creatorSet.has(who)) c++;
+      else if (holderSet.has(who)) t++;
+    }
+    insiderSells = { creator: c, topHolders: t };
   }
 
   const top10 = num(a.holders?.distribution_percentage?.top_10);
   const facts: Facts = {
-    bestPoolLiquidityUsd: best ? capped(num(best.attributes.reserve_in_usd), tokenReserve) : null,
-    totalLiquidityUsd: tokenReserve ?? (poolList.length ? total : null),
+    bestPoolLiquidityUsd: !poolsAvailable ? null : best ? capped(num(best.attributes.reserve_in_usd), tokenReserve) : null,
+    totalLiquidityUsd: !poolsAvailable ? null : tokenReserve ?? (poolList.length ? total : null),
     sampleSellUsd: opts.sampleSellUsd && opts.sampleSellUsd > 0 ? opts.sampleSellUsd : DEFAULT_SAMPLE_SELL_USD,
     oldestPoolCreatedAt: oldest,
     mintAuthority: yn(a.mint_authority),
@@ -86,7 +176,12 @@ export async function analyzeToken(mint: string, opts: { sampleSellUsd?: number;
     trades24h,
     gtScore: num(a.gt_score),
     verifiedListed: a.gt_verified === true && Boolean(a.coingecko_coin_id),
-    now: opts.now ?? new Date().toISOString(),
+    poolsAvailable,
+    volumeChangePct,
+    volumeLast6hUsd,
+    volumePrev18hUsd,
+    insiderSells,
+    now,
   };
 
   const { signals, verdict } = evaluate(facts);
@@ -111,7 +206,7 @@ export async function analyzeToken(mint: string, opts: { sampleSellUsd?: number;
 /** Name/symbol search → candidate Solana tokens, ranked by pool liquidity. */
 export async function searchTokens(query: string) {
   const r = await cgGet(`/search/pools`, "search-pools", { query, network: "solana" });
-    const seen = new Map<string, { mint: string; name: string; poolName: string; liquidityUsd: number; createdAt: string | null }>();
+  const seen = new Map<string, { mint: string; name: string; poolName: string; liquidityUsd: number; createdAt: string | null }>();
   for (const p of r.json?.data ?? []) {
     const baseId: string = p.relationships?.base_token?.data?.id ?? "";
     const mint = baseId.replace(/^solana_/, "");

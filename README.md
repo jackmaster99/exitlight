@@ -37,23 +37,27 @@ A deterministic rules engine (`lib/rules.ts`, unit-tested in `tests/`) turns fac
 | Freeze authority | none | – | live |
 | Honeypot flag | no | – | yes |
 | Top-10 holders share (and largest holder, with key) | ≤ 50% (≤ 20%) | ≤ 80% (≤ 50%) | above |
-| 24h trades on best pool | normal | sells > 70% of volume | no trades, or ≥ 10 buys and 0 sells |
+| 24h trades on best pool | people are selling; unique wallets shown | sells > 70% of volume | no trades, or ≥ 10 buys and 0 sells |
 | GeckoTerminal score | ≥ 70 | 40 – 70 | < 40 |
+| Pool volume trend (last 6h vs previous 18h) | holds up | down 70%+ | down 90%+ |
+| Creator or large-holder selling | none seen | one of the two is selling | both are selling |
 
-- **Verdict:** any red means *Hard to sell*. Any yellow on an exit-critical signal (liquidity, price impact, freeze, honeypot, sells), or two or more yellows, means *Maybe, sell with care*. Otherwise the verdict is *Yes, you can likely sell it, for now*. Signals with no data are shown as "No data" and don't count.
+- **Verdict:** any red means *Hard to sell*. Any yellow on an exit-critical signal (liquidity, price impact, freeze, honeypot, sells, volume drop, insider selling), or two or more yellows, means *Maybe, sell with care*. Otherwise the verdict is *Yes, you can likely sell it, for now*. Signals with no data are shown as "No data" and don't count — the app never invents a number.
 - **Issuer-managed assets:** tokens that are GeckoTerminal-verified *and* listed on CoinGecko (USDC, wrapped assets) keep mint and freeze authority on purpose. We show it as a notice, but it doesn't drive the verdict.
-- **Price impact** uses the constant-product estimate `impact = sale / (reserve/2 + sale)`. Concentrated-liquidity pools can do better or worse, so the UI always labels it an estimate.
+- **Price impact** uses the constant-product estimate `impact = sale / (reserve/2 + sale)`, and the UI also shows what you'd get back: `proceeds = sale × (reserve/2) / (reserve/2 + sale)`. Concentrated-liquidity pools can do better or worse, so this is always labelled an estimate.
+- **Unavailable data:** if a CoinGecko call fails or times out, that signal is "No data" (not red). A successful call that finds no pool is still red — that is a real "nobody to sell to", not a missing response.
 
 ## How CoinGecko API is used
 
-All calls go through server-side Next.js routes (`app/api/*`), so the key never reaches the browser. Onchain endpoints use network id `solana`.
+All calls go through server-side Next.js routes (`app/api/*`), so the key never reaches the browser. Responses are cached in memory for 60 seconds, retried with backoff on HTTP 429 and 5xx, and aborted after 10 seconds so a hung upstream never hangs the page. Onchain endpoints use network id `solana`.
 
 | Endpoint | Used for | Plan |
 |---|---|---|
 | `GET /onchain/networks/solana/tokens/{address}/info` | name, logo, mint/freeze authority, honeypot flag, holder distribution (top 10), GT score, verified/listed status | public |
 | `GET /onchain/networks/solana/tokens/{address}` | token-level total reserve (caps inflated pools) | public |
 | `GET /onchain/networks/solana/tokens/{address}/pools` | best exit pool, liquidity, oldest pool age | public |
-| `GET /onchain/networks/solana/pools/{address}/trades` | last-24h buys vs sells of this token on the best pool | public |
+| `GET /onchain/networks/solana/pools/{address}/trades` | last-24h buys vs sells, unique sellers, creator/top-holder sells | public |
+| `GET /onchain/networks/solana/pools/{address}/ohlcv/hour` | 24h volume trend (activity drying up) | public |
 | `GET /onchain/search/pools?network=solana` | name and symbol search | public |
 | `GET /onchain/networks/solana/tokens/multi/{addresses}` | candidate enrichment, wallet pricing (keyless fallback) | public (50 per call on Analyst) |
 | `GET /onchain/networks/solana/tokens/{address}/top_holders` | largest single holder | **Analyst+** |

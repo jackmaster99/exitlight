@@ -10,6 +10,19 @@ export interface Source {
   fetchedAt: string;
 }
 
+export interface Trades24h {
+  buys: number;
+  sells: number;
+  buyUsd: number;
+  sellUsd: number;
+  uniqueSellers: number;
+}
+
+export interface InsiderSells {
+  creator: number;
+  topHolders: number;
+}
+
 /** Raw facts pulled from CoinGecko onchain data. null = not available. */
 export interface Facts {
   bestPoolLiquidityUsd: number | null;
@@ -22,16 +35,35 @@ export interface Facts {
   top10HolderPct: number | null;
   /** From the top_holders endpoint (Analyst plan). Largest single holder share. */
   topHolderPct: number | null;
-  trades24h: { buys: number; sells: number; buyUsd: number; sellUsd: number } | null;
+  trades24h: Trades24h | null;
   gtScore: number | null;
   /** GeckoTerminal-verified AND listed on CoinGecko (has a coin id). Used to treat mint/freeze
    *  authority as issuer-managed (stablecoins, wrapped assets) instead of an anonymous creator. */
   verifiedListed?: boolean;
+  /** false = pools endpoint failed (don't guess). true/undefined = we got a response (empty list = no pool). */
+  poolsAvailable?: boolean;
+  /** 6h pool volume vs the previous 18h, as a percent change (negative = drop). From OHLCV. */
+  volumeChangePct?: number | null;
+  volumeLast6hUsd?: number | null;
+  volumePrev18hUsd?: number | null;
+  /** Recent sells from the creator or a non-pool top holder. null = not checked. */
+  insiderSells?: InsiderSells | null;
   /** Reference "now" for age calculations (ISO). Injected for deterministic tests. */
   now: string;
 }
 
-export type SignalId = "liquidity" | "slippage" | "age" | "mint" | "freeze" | "honeypot" | "holders" | "sells" | "gtscore";
+export type SignalId =
+  | "liquidity"
+  | "slippage"
+  | "age"
+  | "mint"
+  | "freeze"
+  | "honeypot"
+  | "holders"
+  | "sells"
+  | "gtscore"
+  | "liqdrop"
+  | "insider";
 
 export interface Signal {
   id: SignalId;
@@ -39,7 +71,7 @@ export interface Signal {
   /** Machine values used by the UI to format text */
   value: number | string | null;
   extra?: Record<string, number | string | null>;
-  sourceKey: "info" | "pools" | "trades" | "holders" | "balances";
+  sourceKey: "info" | "pools" | "trades" | "holders" | "balances" | "ohlcv";
 }
 
 export interface Verdict {

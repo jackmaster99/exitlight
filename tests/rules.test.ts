@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { ageDays, decide, estimateSlippagePct, evaluate, evaluateSignals } from "@/lib/rules";
+import { ageDays, decide, estimateProceedsUsd, estimateSlippagePct, evaluate, evaluateSignals } from "@/lib/rules";
 import type { Facts, Signal } from "@/lib/types";
 
 const NOW = "2026-12-02T12:00:00Z";
@@ -13,7 +13,7 @@ const healthy: Facts = {
   isHoneypot: "no",
   top10HolderPct: 45,
   topHolderPct: null,
-  trades24h: { buys: 800, sells: 760, buyUsd: 110_000, sellUsd: 107_000 },
+  trades24h: { buys: 800, sells: 760, buyUsd: 110_000, sellUsd: 107_000, uniqueSellers: 140 },
   gtScore: 83.5,
   now: NOW,
 };
@@ -100,17 +100,17 @@ describe("verdict", () => {
   });
 
   it("many buys and zero sells looks like a trap", () => {
-    const s = sig({ ...healthy, trades24h: { buys: 40, sells: 0, buyUsd: 9000, sellUsd: 0 } }, "sells");
+    const s = sig({ ...healthy, trades24h: { buys: 40, sells: 0, buyUsd: 9000, sellUsd: 0, uniqueSellers: 0 } }, "sells");
     expect(s.level).toBe("red");
     expect(s.extra?.reason).toBe("no_sells");
   });
 
   it("no trades in 24h is red", () => {
-    expect(sig({ ...healthy, trades24h: { buys: 0, sells: 0, buyUsd: 0, sellUsd: 0 } }, "sells").extra?.reason).toBe("no_trades");
+    expect(sig({ ...healthy, trades24h: { buys: 0, sells: 0, buyUsd: 0, sellUsd: 0, uniqueSellers: 0 } }, "sells").extra?.reason).toBe("no_trades");
   });
 
   it("heavy selling is yellow", () => {
-    const s = sig({ ...healthy, trades24h: { buys: 10, sells: 90, buyUsd: 1000, sellUsd: 9000 } }, "sells");
+    const s = sig({ ...healthy, trades24h: { buys: 10, sells: 90, buyUsd: 1000, sellUsd: 9000, uniqueSellers: 8 } }, "sells");
     expect(s.level).toBe("yellow");
     expect(s.value).toBe(90);
   });
@@ -168,5 +168,74 @@ describe("issuer-managed assets", () => {
   });
   it("unverified token with freeze authority stays red", () => {
     expect(evaluate({ ...healthy, freezeAuthority: "yes", verifiedListed: false }).verdict.level).toBe("red");
+  });
+});
+
+describe("estimateProceedsUsd", () => {
+  it("returns sale minus the constant-product impact", () => {
+    // $1,000 into a $20,000 pool (10k per side) => 1000 * 10000/11000
+    expect(estimateProceedsUsd(1000, 20_000)).toBeCloseTo(909.0909, 3);
+    expect(estimateProceedsUsd(1000, 20_000) + 1000 * estimateSlippagePct(1000, 20_000) / 100).toBeCloseTo(1000, 6);
+  });
+  it("returns 0 when there is no liquidity or no sale", () => {
+    expect(estimateProceedsUsd(500, 0)).toBe(0);
+    expect(estimateProceedsUsd(0, 10_000)).toBe(0);
+  });
+});
+
+describe("unavailable data is not treated as a red number", () => {
+  it("a failed pools fetch leaves liquidity and slippage unknown, and does not turn a healthy token red", () => {
+    const f = { ...healthy, bestPoolLiquidityUsd: null, totalLiquidityUsd: null, poolsAvailable: false };
+    expect(sig(f, "liquidity").level).toBe("unknown");
+    expect(sig(f, "slippage").level).toBe("unknown");
+    expect(sig(f, "liquidity").extra?.reason).toBe("unavailable");
+    expect(evaluate(f).verdict.level).toBe("green");
+  });
+  it("an empty pools response (we looked, there is no market) stays red", () => {
+    const f = { ...healthy, bestPoolLiquidityUsd: null, totalLiquidityUsd: null, poolsAvailable: true };
+    expect(sig(f, "liquidity").level).toBe("red");
+    expect(evaluate(f).verdict.level).toBe("red");
+  });
+});
+
+describe("sells include unique sellers", () => {
+  it("passes the unique-seller count through on a normal tape", () => {
+    const s = sig(healthy, "sells");
+    expect(s.level).toBe("green");
+    expect(s.extra?.uniqueSellers).toBe(140);
+    expect(s.extra?.sells).toBe(760);
+  });
+});
+
+describe("liquidity drop from volume trend", () => {
+  it("is unknown when history is missing, and does not penalise the verdict", () => {
+    expect(sig(healthy, "liqdrop").level).toBe("unknown");
+    expect(evaluate(healthy).verdict.level).toBe("green");
+  });
+  it("is green when recent volume holds up", () => {
+    expect(sig({ ...healthy, volumeChangePct: 10, volumeLast6hUsd: 12_000, volumePrev18hUsd: 30_000 }, "liqdrop").level).toBe("green");
+  });
+  it("is yellow at a 70% drop and red at a 90% drop", () => {
+    expect(sig({ ...healthy, volumeChangePct: -75 }, "liqdrop").level).toBe("yellow");
+    expect(evaluate({ ...healthy, volumeChangePct: -75 }).verdict.level).toBe("yellow");
+    expect(sig({ ...healthy, volumeChangePct: -92 }, "liqdrop").level).toBe("red");
+    expect(evaluate({ ...healthy, volumeChangePct: -92 }).verdict.level).toBe("red");
+  });
+});
+
+describe("creator / top-holder selling", () => {
+  it("is unknown when we could not check, and does not penalise", () => {
+    expect(sig(healthy, "insider").level).toBe("unknown");
+  });
+  it("is green when we checked and saw none", () => {
+    expect(sig({ ...healthy, insiderSells: { creator: 0, topHolders: 0 } }, "insider").level).toBe("green");
+  });
+  it("is yellow if only the creator or only a large holder is selling", () => {
+    expect(sig({ ...healthy, insiderSells: { creator: 2, topHolders: 0 } }, "insider").level).toBe("yellow");
+    expect(evaluate({ ...healthy, insiderSells: { creator: 2, topHolders: 0 } }).verdict.level).toBe("yellow");
+  });
+  it("is red if both the creator and a large holder are selling", () => {
+    expect(sig({ ...healthy, insiderSells: { creator: 1, topHolders: 3 } }, "insider").level).toBe("red");
+    expect(evaluate({ ...healthy, insiderSells: { creator: 1, topHolders: 3 } }).verdict.level).toBe("red");
   });
 });

@@ -14,6 +14,7 @@ const DOCS: Record<string, string> = {
   "tokens-multi": "https://docs.coingecko.com/reference/tokens-data-contract-addresses",
   "search-pools": "https://docs.coingecko.com/reference/search-pools",
   "wallet-balances": "https://docs.coingecko.com/reference/wallet-token-balances",
+  "pool-ohlcv": "https://docs.coingecko.com/reference/pool-ohlcv-contract-address",
 };
 
 export class CgError extends Error {
@@ -81,16 +82,28 @@ export async function cgGet<T = any>(onchainPath: string, docKey: keyof typeof D
   if (cfg.keyed) headers[cfg.keyHeader] = cfg.apiKey;
 
   const json = await gate(async () => {
+    const timeoutMs = 10_000;
+    let last: unknown;
     for (let attempt = 0; attempt < 3; attempt++) {
-      const res = await fetch(url, { headers, cache: "no-store" });
-      if (res.status === 429) {
-        await new Promise((r) => setTimeout(r, 1500 * (attempt + 1)));
-        continue;
+      try {
+        const res = await fetch(url, { headers, cache: "no-store", signal: AbortSignal.timeout(timeoutMs) });
+        if (res.status === 429 || res.status >= 500) {
+          last = new CgError(res.status, res.status === 429
+            ? "CoinGecko API rate limit, try again in a minute"
+            : `CoinGecko API ${res.status} on ${endpoint}`);
+          await new Promise((r) => setTimeout(r, 500 * 2 ** attempt));
+          continue;
+        }
+        if (!res.ok) throw new CgError(res.status, `CoinGecko API ${res.status} on ${endpoint}`);
+        return res.json();
+      } catch (e) {
+        if (e instanceof CgError && e.status !== 429 && e.status < 500) throw e;
+        last = e;
+        if (attempt < 2) await new Promise((r) => setTimeout(r, 500 * 2 ** attempt));
       }
-      if (!res.ok) throw new CgError(res.status, `CoinGecko API ${res.status} on ${endpoint}`);
-      return res.json();
     }
-    throw new CgError(429, "CoinGecko API rate limit, try again in a minute");
+    if (last instanceof CgError) throw last;
+    throw new CgError(504, "CoinGecko API timed out or failed, try again in a minute");
   });
   cache.set(key, { at: Date.now(), value: json });
   if (cfg.mode === "record") {

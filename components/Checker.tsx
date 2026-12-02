@@ -192,6 +192,10 @@ function TokenView({ r, lang, sell, onSell, onShare }: { r: TokenReport; lang: L
   const t = UI[lang];
   const order = { red: 0, yellow: 1, green: 2, unknown: 3 } as const;
   const signals = [...r.signals].sort((a, b) => order[a.level] - order[b.level]);
+  const slip = r.signals.find((s) => s.id === "slippage");
+  const age = r.signals.find((s) => s.id === "age");
+  const proceeds = slip?.extra?.proceedsUsd;
+  const impact = typeof slip?.value === "number" ? slip.value : null;
   return (
     <>
       <section className={`card verdict v-${r.verdict.level}`}>
@@ -202,8 +206,15 @@ function TokenView({ r, lang, sell, onSell, onShare }: { r: TokenReport; lang: L
             <code className="small muted">{short(r.meta.mint)}</code>
           </div>
         </div>
-        <div className="light"><span className={`lamp ${r.verdict.level}`} /><h2>{t.verdict[r.verdict.level]}</h2></div>
+        <div className="light">
+          <span className={`lamp ${r.verdict.level}`} />
+          <h2>{t.verdict[r.verdict.level]}</h2>
+          {age?.level === "red" && <span className="newpill">{t.veryNew}</span>}
+        </div>
         <p>{t.verdictSub[r.verdict.level]}</p>
+        {proceeds != null && impact != null && (
+          <p className="proceeds">{t.youGet(usd(Number(proceeds), lang), fmtPct(impact, lang))}</p>
+        )}
         <div className="row">
           <span className="small muted">{t.sampleSell}:</span>
           {SELL_SIZES.map((n) => (

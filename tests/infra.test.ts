@@ -36,7 +36,7 @@ describe("helpers", () => {
     const signals = evaluateSignals({
       bestPoolLiquidityUsd: 20_000, totalLiquidityUsd: 20_000, sampleSellUsd: 500, oldestPoolCreatedAt: "2026-12-01T00:00:00Z",
       mintAuthority: "yes", freezeAuthority: "no", isHoneypot: "yes", top10HolderPct: 90, topHolderPct: 30,
-      trades24h: { buys: 12, sells: 0, buyUsd: 500, sellUsd: 0 }, gtScore: 10, now: "2026-12-02T00:00:00Z",
+      trades24h: { buys: 12, sells: 0, buyUsd: 500, sellUsd: 0, uniqueSellers: 0 }, gtScore: 10, now: "2026-12-02T00:00:00Z",
     });
     for (const s of signals) for (const l of ["en", "pt"] as const) {
       const d = describeSignal(s, l);
@@ -71,5 +71,35 @@ describe("language detection", () => {
     expect(isLang("pt")).toBe(true);
     expect(isLang("en")).toBe(true);
     expect(isLang("es")).toBe(false);
+  });
+});
+
+import { volumeTrendFromOhlcv } from "@/lib/analyze";
+
+describe("volumeTrendFromOhlcv", () => {
+  const hour = 3600;
+  const nowIso = "2026-12-02T15:00:00Z";
+  const now = Date.parse(nowIso) / 1000;
+  /** 24 hourly candles ending at `now`, oldest first. */
+  const candles = (vols: number[]) => vols.map((vol, i) => [now - (vols.length - 1 - i) * hour, 1, 1, 1, 1, vol]);
+
+  it("returns null without enough history or baseline volume", () => {
+    expect(volumeTrendFromOhlcv([], nowIso)).toBeNull();
+    expect(volumeTrendFromOhlcv(candles(Array(24).fill(1)), nowIso)).toBeNull();
+  });
+
+  it("flags a sharp drop versus the previous 18 hours", () => {
+    const vols = Array(18).fill(3000).concat(Array(6).fill(100));
+    const t = volumeTrendFromOhlcv(candles(vols), nowIso)!;
+    expect(t.prev18).toBe(18 * 3000);
+    expect(t.last6).toBe(600);
+    // baseline 6h = 18*3000/3 = 18000; change = (600-18000)/18000 = -96.67%
+    expect(t.changePct).toBeCloseTo(-96.666, 2);
+  });
+
+  it("is positive when the last 6 hours picked up", () => {
+    const vols = Array(18).fill(1000).concat(Array(6).fill(4000));
+    const t = volumeTrendFromOhlcv(candles(vols), nowIso)!;
+    expect(t.changePct).toBeCloseTo(300, 5);
   });
 });

@@ -11,6 +11,7 @@ export const THRESHOLDS = {
   sellShareHeavy: 0.7, // sells > 70% of 24h volume = heavy selling
   honeypotMinBuys: 10, // many buys but zero sells in 24h = people may be unable to sell
   gtScore: { green: 70, yellow: 40 },
+  volumeDropPct: { yellow: -70, red: -90 }, // 6h volume vs prior 18h baseline
 } as const;
 
 /**
@@ -25,6 +26,13 @@ export function estimateSlippagePct(sellUsd: number, reserveUsd: number): number
   return (sellUsd / (side + sellUsd)) * 100;
 }
 
+/** Estimated USD you'd receive after price impact, same constant-product model as `estimateSlippagePct`. */
+export function estimateProceedsUsd(sellUsd: number, reserveUsd: number): number {
+  if (!(sellUsd > 0) || !(reserveUsd > 0)) return 0;
+  const side = reserveUsd / 2;
+  return (sellUsd * side) / (side + sellUsd);
+}
+
 export function ageDays(createdAt: string | null, now: string): number | null {
   if (!createdAt) return null;
   const ms = Date.parse(now) - Date.parse(createdAt);
@@ -37,17 +45,39 @@ const yesNo = (v: "yes" | "no" | null, yesLevel: Level): Level => (v === "yes" ?
 
 export function evaluateSignals(f: Facts): Signal[] {
   const out: Signal[] = [];
+  const poolsOk = f.poolsAvailable !== false;
 
-  out.push({ id: "liquidity", sourceKey: "pools", value: f.bestPoolLiquidityUsd, extra: { total: f.totalLiquidityUsd },
-    level: f.bestPoolLiquidityUsd == null ? "red" : higherIsBetter(f.bestPoolLiquidityUsd, THRESHOLDS.liquidityUsd) });
+  if (!poolsOk) {
+    out.push({ id: "liquidity", sourceKey: "pools", value: null, extra: { reason: "unavailable" }, level: "unknown" });
+    out.push({ id: "slippage", sourceKey: "pools", value: null, extra: { sellUsd: f.sampleSellUsd, reason: "unavailable" }, level: "unknown" });
+  } else {
+    out.push({
+      id: "liquidity",
+      sourceKey: "pools",
+      value: f.bestPoolLiquidityUsd,
+      extra: { total: f.totalLiquidityUsd },
+      level: f.bestPoolLiquidityUsd == null ? "red" : higherIsBetter(f.bestPoolLiquidityUsd, THRESHOLDS.liquidityUsd),
+    });
 
-  const slip = f.bestPoolLiquidityUsd == null ? null : estimateSlippagePct(f.sampleSellUsd, f.bestPoolLiquidityUsd);
-  out.push({ id: "slippage", sourceKey: "pools", value: slip == null ? null : round(slip, 2), extra: { sellUsd: f.sampleSellUsd },
-    level: slip == null ? "red" : lowerIsBetter(slip, THRESHOLDS.slippagePct) });
+    const slip = f.bestPoolLiquidityUsd == null ? null : estimateSlippagePct(f.sampleSellUsd, f.bestPoolLiquidityUsd);
+    const proceeds = f.bestPoolLiquidityUsd == null ? null : estimateProceedsUsd(f.sampleSellUsd, f.bestPoolLiquidityUsd);
+    out.push({
+      id: "slippage",
+      sourceKey: "pools",
+      value: slip == null ? null : round(slip, 2),
+      extra: { sellUsd: f.sampleSellUsd, proceedsUsd: proceeds == null ? null : round(proceeds, 2) },
+      level: slip == null ? "red" : lowerIsBetter(slip, THRESHOLDS.slippagePct),
+    });
+  }
 
   const age = ageDays(f.oldestPoolCreatedAt, f.now);
-  out.push({ id: "age", sourceKey: "pools", value: age == null ? null : round(age, 1), extra: { createdAt: f.oldestPoolCreatedAt },
-    level: age == null ? "unknown" : higherIsBetter(age, THRESHOLDS.ageDays) });
+  out.push({
+    id: "age",
+    sourceKey: "pools",
+    value: age == null ? null : round(age, 1),
+    extra: { createdAt: f.oldestPoolCreatedAt },
+    level: age == null ? "unknown" : higherIsBetter(age, THRESHOLDS.ageDays),
+  });
 
   // Issuer-managed assets (e.g. regulated stablecoins, wrapped assets) keep these authorities on purpose.
   // We still show it, as a notice, but it doesn't drive the verdict.
@@ -63,8 +93,13 @@ export function evaluateSignals(f: Facts): Signal[] {
     const levels: Level[] = [];
     if (f.top10HolderPct != null) levels.push(lowerIsBetter(f.top10HolderPct, THRESHOLDS.top10Pct));
     if (f.topHolderPct != null) levels.push(lowerIsBetter(f.topHolderPct, THRESHOLDS.topHolderPct));
-    out.push({ id: "holders", sourceKey: f.topHolderPct != null ? "holders" : "info", value: f.top10HolderPct == null ? null : round(f.top10HolderPct, 1),
-      extra: { top1: f.topHolderPct == null ? null : round(f.topHolderPct, 1) }, level: worst(levels) });
+    out.push({
+      id: "holders",
+      sourceKey: f.topHolderPct != null ? "holders" : "info",
+      value: f.top10HolderPct == null ? null : round(f.top10HolderPct, 1),
+      extra: { top1: f.topHolderPct == null ? null : round(f.topHolderPct, 1) },
+      level: worst(levels),
+    });
   } else {
     out.push({ id: "holders", sourceKey: "info", value: null, level: "unknown" });
   }
@@ -75,22 +110,62 @@ export function evaluateSignals(f: Facts): Signal[] {
     const sellShare = vol > 0 ? t.sellUsd / vol : 0;
     let level: Level = "green";
     let reason = "ok";
-    if (t.buys + t.sells === 0) { level = "red"; reason = "no_trades"; }
-    else if (t.sells === 0 && t.buys >= THRESHOLDS.honeypotMinBuys) { level = "red"; reason = "no_sells"; }
-    else if (sellShare > THRESHOLDS.sellShareHeavy) { level = "yellow"; reason = "heavy_selling"; }
-    out.push({ id: "sells", sourceKey: "trades", value: round(sellShare * 100, 1), extra: { buys: t.buys, sells: t.sells, reason }, level });
+    if (t.buys + t.sells === 0) {
+      level = "red";
+      reason = "no_trades";
+    } else if (t.sells === 0 && t.buys >= THRESHOLDS.honeypotMinBuys) {
+      level = "red";
+      reason = "no_sells";
+    } else if (sellShare > THRESHOLDS.sellShareHeavy) {
+      level = "yellow";
+      reason = "heavy_selling";
+    }
+    out.push({
+      id: "sells",
+      sourceKey: "trades",
+      value: round(sellShare * 100, 1),
+      extra: { buys: t.buys, sells: t.sells, uniqueSellers: t.uniqueSellers ?? 0, reason },
+      level,
+    });
   } else {
     out.push({ id: "sells", sourceKey: "trades", value: null, extra: { reason: "unavailable" }, level: "unknown" });
   }
 
-  out.push({ id: "gtscore", sourceKey: "info", value: f.gtScore == null ? null : round(f.gtScore, 0),
-    level: f.gtScore == null ? "unknown" : higherIsBetter(f.gtScore, THRESHOLDS.gtScore) });
+  out.push({
+    id: "gtscore",
+    sourceKey: "info",
+    value: f.gtScore == null ? null : round(f.gtScore, 0),
+    level: f.gtScore == null ? "unknown" : higherIsBetter(f.gtScore, THRESHOLDS.gtScore),
+  });
+
+  if (f.volumeChangePct == null) {
+    out.push({ id: "liqdrop", sourceKey: "ohlcv", value: null, level: "unknown" });
+  } else {
+    const v = f.volumeChangePct;
+    const level: Level = v <= THRESHOLDS.volumeDropPct.red ? "red" : v <= THRESHOLDS.volumeDropPct.yellow ? "yellow" : "green";
+    out.push({
+      id: "liqdrop",
+      sourceKey: "ohlcv",
+      value: round(v, 1),
+      extra: { last6: f.volumeLast6hUsd ?? null, prev18: f.volumePrev18hUsd ?? null },
+      level,
+    });
+  }
+
+  if (f.insiderSells == null) {
+    out.push({ id: "insider", sourceKey: "trades", value: null, level: "unknown" });
+  } else {
+    const { creator, topHolders } = f.insiderSells;
+    const total = creator + topHolders;
+    const level: Level = creator > 0 && topHolders > 0 ? "red" : total > 0 ? "yellow" : "green";
+    out.push({ id: "insider", sourceKey: "trades", value: total, extra: { creator, topHolders }, level });
+  }
 
   return out;
 }
 
 /** Signals that, on their own, block an easy exit. */
-const EXIT_CRITICAL = new Set(["liquidity", "slippage", "freeze", "honeypot", "sells"]);
+const EXIT_CRITICAL = new Set(["liquidity", "slippage", "freeze", "honeypot", "sells", "liqdrop", "insider"]);
 
 export function decide(signals: Signal[]): Verdict {
   const counted = signals.filter((s) => !s.extra?.issuer);
