@@ -47,6 +47,7 @@ export const UI = {
     listed: "listed on CoinGecko",
     unlisted: "not listed",
     liquidityShort: "liquidity",
+    verdictShort: { green: "Can sell", yellow: "Sell with care", red: "Hard to sell" } as Record<Exclude<Level, "unknown">, string>,
     verdict: { green: "Yes, you can likely sell it — for now.", yellow: "Maybe. Sell with care.", red: "Hard to sell." } as Record<Exclude<Level, "unknown">, string>,
     verdictSub: {
       green: "No red flags in the signals we check. Markets change fast, so check again before a big sale.",
@@ -106,6 +107,7 @@ export const UI = {
     listed: "listado na CoinGecko",
     unlisted: "não listado",
     liquidityShort: "liquidez",
+    verdictShort: { green: "Dá pra vender", yellow: "Venda com cuidado", red: "Difícil vender" } as Record<Exclude<Level, "unknown">, string>,
     verdict: { green: "Sim, dá pra vender — por enquanto.", yellow: "Talvez. Venda com cuidado.", red: "Difícil vender." } as Record<Exclude<Level, "unknown">, string>,
     verdictSub: {
       green: "Nenhum sinal vermelho no que a gente checa. O mercado muda rápido, então confira de novo antes de uma venda grande.",

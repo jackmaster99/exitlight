@@ -312,7 +312,7 @@ function WalletView({ d, lang, onCheck }: { d: WalletResult; lang: Lang; onCheck
               <span className={`lamp sm ${lvl ?? "unknown"}`} />
               <div className="hmain">
                 <span><b>{h.report?.meta.symbol ?? h.symbol ?? short(h.mint)}</b> <span className="small muted">{usd(h.valueUsd, lang)}</span></span>
-                {lvl ? <span className="small">{t.verdict[lvl]}{h.report && <span className="muted"> · {t.fullReport}</span>}</span> : <span className="small muted">{t.notAnalyzed}</span>}
+                {lvl ? <span className="small">{t.verdictShort[lvl]}{h.report && <span className="muted"> · {t.fullReport}</span>}</span> : <span className="small muted">{t.notAnalyzed}</span>}
                 {h.quick?.slippagePct != null && <span className="small muted">{t.sellAll(fmtPct(h.quick.slippagePct, lang))}</span>}
               </div>
               <button className="chip" onClick={() => onCheck(h.mint)}>{t.checkThis}</button>
