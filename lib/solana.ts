@@ -7,6 +7,10 @@ export const TOKEN_PROGRAM = "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA";
 export const TOKEN_2022_PROGRAM = "TokenzQdBNbLqP5VEhdkAS6EPFLC1PHnBqCXEpPxuEb";
 const BASE58 = /^[1-9A-HJ-NP-Za-km-z]{32,44}$/;
 
+export function isEvmAddress(s: string): boolean {
+  return /^0x[0-9a-fA-F]{40}$/.test(s.trim());
+}
+
 export function isSolanaAddress(s: string): boolean {
   return BASE58.test(s.trim());
 }
@@ -26,6 +30,7 @@ async function rpc<T = any>(method: string, params: unknown[]): Promise<T> {
     headers: { "content-type": "application/json" },
     body: JSON.stringify({ jsonrpc: "2.0", id: 1, method, params }),
     cache: "no-store",
+    signal: AbortSignal.timeout(7000),
   });
   if (!res.ok) throw new Error(`Solana RPC ${res.status}`);
   const j = await res.json();

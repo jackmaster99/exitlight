@@ -49,12 +49,14 @@ export function volumeTrendFromOhlcv(
   return { changePct: ((last6 - baseline6) / baseline6) * 100, last6, prev18 };
 }
 
-export async function analyzeToken(mint: string, opts: { sampleSellUsd?: number; includeTrades?: boolean; now?: string } = {}): Promise<TokenReport> {
+export async function analyzeToken(mint: string, opts: { sampleSellUsd?: number; includeTrades?: boolean; light?: boolean; now?: string } = {}): Promise<TokenReport> {
   const cfg = getConfig();
   const sources: TokenReport["sources"] = {};
   const N = "/networks/solana";
   const now = opts.now ?? new Date().toISOString();
 
+  // Top holders only needs the mint, so it starts together with the first batch (saves a round trip).
+  const holdersP = cfg.keyed ? cgGet(`${N}/tokens/${mint}/top_holders`, "top-holders", {}, { timeoutMs: 6000, retries: 2 }).catch(() => null) : Promise.resolve(null);
   const [info, poolsRes, tokenData] = await Promise.all([
     cgGet(`${N}/tokens/${mint}/info`, "token-info"),
     cgGet(`${N}/tokens/${mint}/pools`, "token-pools", { page: "1" })
@@ -86,11 +88,12 @@ export async function analyzeToken(mint: string, opts: { sampleSellUsd?: number;
   const poolAddress: string | null = best?.attributes?.address ?? null;
   const wantTrades = Boolean(best && opts.includeTrades !== false);
   const [tradesRes, ohlcvRes, holdersRes] = await Promise.all([
-    wantTrades ? cgGet(`${N}/pools/${poolAddress}/trades`, "pool-trades").catch(() => null) : Promise.resolve(null),
-    poolAddress
-      ? cgGet(`${N}/pools/${poolAddress}/ohlcv/hour`, "pool-ohlcv", { limit: "24", currency: "usd" }).catch(() => null)
+    wantTrades ? cgGet(`${N}/pools/${poolAddress}/trades`, "pool-trades", {}, { timeoutMs: 8000, retries: 2 }).catch(() => null) : Promise.resolve(null),
+    // OHLCV can be slow on brand-new pools; it is optional, so cap the wait and show "No data" if it misses.
+    poolAddress && !opts.light
+      ? cgGet(`${N}/pools/${poolAddress}/ohlcv/hour`, "pool-ohlcv", { limit: "24", currency: "usd" }, { timeoutMs: 4500, retries: 1 }).catch(() => null)
       : Promise.resolve(null),
-    cfg.keyed ? cgGet(`${N}/tokens/${mint}/top_holders`, "top-holders").catch(() => null) : Promise.resolve(null),
+    holdersP,
   ]);
 
   let trades24h: Trades24h | null = null;
@@ -204,9 +207,28 @@ export async function analyzeToken(mint: string, opts: { sampleSellUsd?: number;
 }
 
 /** Name/symbol search → candidate Solana tokens, ranked by pool liquidity. */
+// Well-known Solana tokens, so "usdc" or "sol" lands on the real one instead of the first lookalike pool.
+// Mint addresses are public; every figure shown still comes from CoinGecko API.
+export const POPULAR: Record<string, { mint: string; name: string }> = {
+  sol: { mint: "So11111111111111111111111111111111111111112", name: "SOL" },
+  usdc: { mint: "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v", name: "USDC" },
+  usdt: { mint: "Es9vMFrzaCERmJfrF4H2FYD4KCoNkY11McCe8BenwNYB", name: "USDT" },
+  jup: { mint: "JUPyiwrYJFskUPiHa7hkeR8VUtAeFoSYbKedZNsDvCN", name: "JUP" },
+  bonk: { mint: "DezXAZ8z7PnrnRJjz3wXBoRgixCa6xjnB7YaB1pPB263", name: "Bonk" },
+  wif: { mint: "EKpQGSJtjMFqKZ9KQanSqYXRcF8fBopzLHYxdM65zcjm", name: "$WIF" },
+  jto: { mint: "jtojtomepa8beP8AuQc6eXt5FriJwfFMwQx2v2f9mCL", name: "JTO" },
+  pyth: { mint: "HZ1JovNiVvGrGNiiYvEozEVgZ58xaU3RKwX8eACQBCt3", name: "PYTH" },
+  ray: { mint: "4k3Dyjzvzp8eMZWUXbBCjEvwSkkk59S5iCNLY3QrkX6R", name: "RAY" },
+  msol: { mint: "mSoLzYCxHdYgdzU16g5QSh3i5K3z3KZK7ytfqcJm7So", name: "mSOL" },
+  popcat: { mint: "7GCihgDB8fe6KNjn2MYtkzZcRjQy3t9GHdC8uHYmW2hr", name: "POPCAT" },
+  trump: { mint: "6p6xgHyF7AeE6TZkSmFsko444wqoP15icUSqi2jfGiPN", name: "TRUMP" },
+};
+
 export async function searchTokens(query: string) {
   const r = await cgGet(`/search/pools`, "search-pools", { query, network: "solana" });
   const seen = new Map<string, { mint: string; name: string; poolName: string; liquidityUsd: number; createdAt: string | null }>();
+  const pop = POPULAR[query.trim().toLowerCase().replace(/^\$/, "")];
+  if (pop) seen.set(pop.mint, { mint: pop.mint, name: pop.name, poolName: pop.name, liquidityUsd: 1e15, createdAt: null });
   for (const p of r.json?.data ?? []) {
     const baseId: string = p.relationships?.base_token?.data?.id ?? "";
     const mint = baseId.replace(/^solana_/, "");
@@ -223,8 +245,9 @@ export async function searchTokens(query: string) {
   const enriched = list.map((c) => {
     const d = (multi?.json?.data ?? []).find((x: any) => x.attributes?.address === c.mint)?.attributes;
     const reserve = num(d?.total_reserve_in_usd);
-    return { ...c, symbol: d?.symbol ?? null, listed: Boolean(d?.coingecko_coin_id), liquidityUsd: reserve != null ? Math.min(reserve, c.liquidityUsd) : c.liquidityUsd };
+    return { ...c, symbol: d?.symbol ?? null, listed: Boolean(d?.coingecko_coin_id) || (pop != null && c.mint === pop.mint), liquidityUsd: reserve != null ? Math.min(reserve, c.liquidityUsd) : c.liquidityUsd >= 1e15 ? 0 : c.liquidityUsd };
   });
   enriched.sort((x, y) => Number(y.listed) - Number(x.listed) || y.liquidityUsd - x.liquidityUsd);
+  if (pop) enriched.sort((x, y) => Number(y.mint === pop.mint) - Number(x.mint === pop.mint));
   return { results: enriched.slice(0, 8), source: r.source };
 }

@@ -89,10 +89,11 @@ describe("verdict", () => {
     expect(evaluate(f).verdict.level).toBe("yellow");
   });
 
-  it("one non-critical yellow stays green, two make it yellow", () => {
+  it("one or two non-critical yellows stay green, three make it yellow", () => {
     const young = { ...healthy, oldestPoolCreatedAt: "2026-11-20T12:00:00Z" }; // 12 days => yellow age
     expect(evaluate(young).verdict.level).toBe("green");
-    expect(evaluate({ ...young, top10HolderPct: 70 }).verdict.level).toBe("yellow");
+    expect(evaluate({ ...young, top10HolderPct: 70 }).verdict.level).toBe("green");
+    expect(evaluate({ ...young, top10HolderPct: 70, gtScore: 50 }).verdict.level).toBe("yellow");
   });
 
   it("brand-new pool (< 3 days) is red", () => {
@@ -124,13 +125,23 @@ describe("verdict", () => {
 
   it("holder concentration uses the worse of top-10 and top-1", () => {
     expect(sig({ ...healthy, top10HolderPct: 40, topHolderPct: 60 }, "holders").level).toBe("red");
-    expect(sig({ ...healthy, top10HolderPct: 85 }, "holders").level).toBe("red");
+    // On a thin market, concentration stays red
+    expect(sig({ ...healthy, bestPoolLiquidityUsd: 40_000, top10HolderPct: 85 }, "holders").level).toBe("red");
+  });
+
+  it("on a deep, easy-to-sell market, top-10 concentration is capped at yellow (pools, exchanges and locked wallets inflate it)", () => {
+    const s = sig({ ...healthy, top10HolderPct: 90 }, "holders");
+    expect(s.level).toBe("yellow");
+    expect(s.extra?.capped).toBe(1);
+    expect(evaluate({ ...healthy, top10HolderPct: 90 }).verdict.level).toBe("green");
   });
 
   it("GT score bands", () => {
     expect(sig({ ...healthy, gtScore: 75 }, "gtscore").level).toBe("green");
     expect(sig({ ...healthy, gtScore: 50 }, "gtscore").level).toBe("yellow");
-    expect(sig({ ...healthy, gtScore: 20 }, "gtscore").level).toBe("red");
+    expect(sig({ ...healthy, bestPoolLiquidityUsd: 40_000, gtScore: 20 }, "gtscore").level).toBe("red");
+    // deep market: a low GeckoTerminal score is a caution only
+    expect(sig({ ...healthy, gtScore: 20 }, "gtscore").level).toBe("yellow");
   });
 
   it("decide is deterministic and lists red reasons", () => {
@@ -215,11 +226,18 @@ describe("liquidity drop from volume trend", () => {
   it("is green when recent volume holds up", () => {
     expect(sig({ ...healthy, volumeChangePct: 10, volumeLast6hUsd: 12_000, volumePrev18hUsd: 30_000 }, "liqdrop").level).toBe("green");
   });
-  it("is yellow at a 70% drop and red at a 90% drop", () => {
-    expect(sig({ ...healthy, volumeChangePct: -75 }, "liqdrop").level).toBe("yellow");
-    expect(evaluate({ ...healthy, volumeChangePct: -75 }).verdict.level).toBe("yellow");
-    expect(sig({ ...healthy, volumeChangePct: -92 }, "liqdrop").level).toBe("red");
-    expect(evaluate({ ...healthy, volumeChangePct: -92 }).verdict.level).toBe("red");
+  it("on a thin market: yellow at a 70% drop and red at a 90% drop", () => {
+    const thin = { ...healthy, bestPoolLiquidityUsd: 60_000, sampleSellUsd: 100 };
+    expect(sig({ ...thin, volumeChangePct: -75 }, "liqdrop").level).toBe("yellow");
+    expect(evaluate({ ...thin, volumeChangePct: -75 }).verdict.level).toBe("yellow");
+    expect(sig({ ...thin, volumeChangePct: -92 }, "liqdrop").level).toBe("red");
+    expect(evaluate({ ...thin, volumeChangePct: -92 }).verdict.level).toBe("red");
+  });
+  it("on a deep market a volume drop is information only and never turns a blue chip red", () => {
+    const s = sig({ ...healthy, volumeChangePct: -95 }, "liqdrop");
+    expect(s.level).toBe("yellow");
+    expect(s.extra?.informational).toBe(1);
+    expect(evaluate({ ...healthy, volumeChangePct: -95 }).verdict.level).toBe("green");
   });
 });
 

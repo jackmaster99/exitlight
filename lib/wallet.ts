@@ -19,6 +19,8 @@ export interface Holding {
   error?: string;
 }
 
+const WALLET_BUDGET_MS = 14_000;
+
 const num = (v: unknown) => {
   const n = typeof v === "string" ? parseFloat(v) : typeof v === "number" ? v : NaN;
   return Number.isFinite(n) ? n : null;
@@ -69,14 +71,24 @@ export async function analyzeWallet(owner: string): Promise<{ holdings: Holding[
   holdings.sort((a, b) => (b.valueUsd ?? -1) - (a.valueUsd ?? -1));
   for (const h of holdings) if (h.valueUsd != null) h.quick = quickExit(h.valueUsd, h.reserveUsd);
   const toAnalyze = holdings.filter((h) => h.valueUsd != null && h.valueUsd >= 1).slice(0, cfg.walletAnalyzeLimit);
-  await Promise.all(
+  // Serverless functions have a hard time limit. Full reports that finish within the budget are included;
+  // the rest keep their quick exit check (liquidity vs. position size), which never needs extra calls.
+  let over = false;
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const budget = new Promise<void>((resolve) => { timer = setTimeout(resolve, WALLET_BUDGET_MS); });
+  const work = Promise.all(
     toAnalyze.map(async (h) => {
       try {
-        h.report = await analyzeToken(h.mint, { sampleSellUsd: Math.max(10, Math.round(h.valueUsd ?? 0)) });
+        const report = await analyzeToken(h.mint, { sampleSellUsd: Math.max(10, Math.round(h.valueUsd ?? 0)), light: true });
+        if (!over) h.report = report;
       } catch (e: any) {
-        h.error = e?.message ?? "failed";
+        if (!over) h.error = e?.message ?? "failed";
       }
     }),
   );
+  await Promise.race([work, budget]);
+  clearTimeout(timer);
+  over = true;
+
   return { holdings: holdings.slice(0, 40), listedVia, balanceSource, totalTokens: holdings.length };
 }

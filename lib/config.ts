@@ -27,6 +27,6 @@ export function getConfig(env: Record<string, string | undefined> = process.env)
     keyed,
     mode,
     solanaRpcUrl: env.SOLANA_RPC_URL || "https://api.mainnet-beta.solana.com",
-    walletAnalyzeLimit: Math.max(1, Math.min(20, Number(env.WALLET_ANALYZE_LIMIT) || (keyed ? 10 : 3))),
+    walletAnalyzeLimit: Math.max(1, Math.min(20, Number(env.WALLET_ANALYZE_LIMIT) || (keyed ? 6 : 3))),
   };
 }

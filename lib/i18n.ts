@@ -81,6 +81,9 @@ export const UI = {
     by: "by",
     emptyHint: "Paste a token mint, a name, or a wallet. We'll tell you — in plain language — whether you can actually sell it.",
     retry: "Try again",
+    evm: "That looks like an Ethereum-style address. ExitLight only checks Solana tokens and wallets — paste a Solana address or a token name.",
+    badQuery: "Paste a Solana token address, a token name, or a wallet address (up to 64 characters).",
+    slow: "The data provider is slow right now. Try again in a few seconds.",
     error: "Something went wrong reading the data. Try again in a minute.",
     notFound: "We couldn't find that on Solana. Check the address or try the token name.",
     other: "That address is a Solana program or account type we can't check. Paste a token mint or a wallet address.",
@@ -137,6 +140,9 @@ export const UI = {
     by: "por",
     emptyHint: "Cole o endereço de um token, um nome ou uma carteira. A gente responde, em linguagem simples, se dá pra vender.",
     retry: "Tentar de novo",
+    evm: "Isso parece um endereço do tipo Ethereum. O ExitLight só checa tokens e carteiras da Solana: cole um endereço da Solana ou o nome do token.",
+    badQuery: "Cole o endereço de um token da Solana, o nome de um token ou o endereço de uma carteira (até 64 caracteres).",
+    slow: "O provedor de dados está lento agora. Tente de novo em alguns segundos.",
     error: "Algo deu errado ao ler os dados. Tente de novo em um minuto.",
     notFound: "Não encontramos isso na Solana. Confira o endereço ou tente o nome do token.",
     other: "Esse endereço é um programa ou tipo de conta da Solana que não dá pra checar. Cole o endereço de um token ou de uma carteira.",
@@ -155,7 +161,7 @@ export const SIGNAL_TITLE: Record<SignalId, Record<Lang, string>> = {
   holders: { en: "Who holds it", pt: "Quem tem o token" },
   sells: { en: "Did others manage to sell?", pt: "Os outros conseguiram vender?" },
   gtscore: { en: "GeckoTerminal score", pt: "Nota GeckoTerminal" },
-  liqdrop: { en: "Is the market drying up?", pt: "O mercado está secando?" },
+  liqdrop: { en: "Is trading drying up?", pt: "A negociação está secando?" },
   insider: { en: "Is the creator or a big holder selling?", pt: "O criador ou um grande dono está vendendo?" },
 };
 

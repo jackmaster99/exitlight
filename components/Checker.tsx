@@ -60,8 +60,13 @@ export default function Checker({ initialToken, initialWallet, acceptLang, keyle
 
   const loadToken = useCallback(async (mint: string, size = sell) => {
     setSt({ s: "loading" });
-    const r = await fetch(`/api/token?mint=${mint}&sell=${size}`);
-    if (!r.ok) return setSt({ s: "error", msg: r.status === 404 ? UI[lang].notFound : UI[lang].error });
+    let r: Response;
+    try {
+      r = await fetch(`/api/token?mint=${mint}&sell=${size}`);
+    } catch {
+      return setSt({ s: "error", msg: UI[lang].error });
+    }
+    if (!r.ok) return setSt({ s: "error", msg: r.status === 404 ? UI[lang].notFound : r.status === 429 || r.status === 504 ? UI[lang].slow : UI[lang].error });
     setSt({ s: "token", report: await r.json() });
     setQ(mint);
     setMasked(true);
@@ -70,8 +75,13 @@ export default function Checker({ initialToken, initialWallet, acceptLang, keyle
 
   const loadWallet = useCallback(async (address: string) => {
     setSt({ s: "loading" });
-    const r = await fetch(`/api/wallet?address=${address}`);
-    if (!r.ok) return setSt({ s: "error", msg: UI[lang].error });
+    let r: Response;
+    try {
+      r = await fetch(`/api/wallet?address=${address}`);
+    } catch {
+      return setSt({ s: "error", msg: UI[lang].error });
+    }
+    if (!r.ok) return setSt({ s: "error", msg: r.status === 429 || r.status === 504 || r.status === 502 ? UI[lang].slow : UI[lang].error });
     setSt({ s: "wallet", data: await r.json(), address });
     setQ(address);
     setMasked(true);
@@ -84,8 +94,9 @@ export default function Checker({ initialToken, initialWallet, acceptLang, keyle
     setSt({ s: "loading" });
     try {
       const r = await fetch(`/api/check?q=${encodeURIComponent(v)}`);
-      if (!r.ok) return setSt({ s: "error", msg: r.status === 404 ? UI[lang].notFound : UI[lang].error });
+      if (!r.ok) return setSt({ s: "error", msg: r.status === 400 ? UI[lang].badQuery : r.status === 404 ? UI[lang].notFound : r.status === 429 || r.status === 504 ? UI[lang].slow : UI[lang].error });
       const j = await r.json();
+      if (j.kind === "evm") return setSt({ s: "error", msg: UI[lang].evm });
       if (j.kind === "mint") return loadToken(j.address);
       if (j.kind === "wallet") return loadWallet(j.address);
       if (j.kind === "other") return setSt({ s: "error", msg: UI[lang].other });
@@ -129,7 +140,7 @@ export default function Checker({ initialToken, initialWallet, acceptLang, keyle
           <div className="brand" aria-hidden="true"><span className="dot g" /><span className="dot y" /><span className="dot r" /><span className="brandname">{t.brand}</span></div>
           <a className="byline" href={AUTHOR_URL} target="_blank" rel="noreferrer">{t.by} {AUTHOR_CREDIT}</a>
         </div>
-        <button className="lang" onClick={() => setLangPersist(lang === "pt" ? "en" : "pt")} aria-label={lang === "pt" ? "Mudar para inglês" : "Switch to Portuguese"}>{t.lang}</button>
+        <button className="lang" onClick={() => setLangPersist(lang === "pt" ? "en" : "pt")} aria-label={lang === "pt" ? `${t.lang} – mudar para inglês` : `${t.lang} – switch to Portuguese`}>{t.lang}</button>
       </header>
       <h1>{t.title}</h1>
       <p className="tag">{t.tagline}</p>
@@ -162,12 +173,13 @@ export default function Checker({ initialToken, initialWallet, acceptLang, keyle
         <div className="card err empty" role="alert">
           <TrafficLight active="red" />
           <p>{st.msg}</p>
+          {q.trim() && <button className="ghost" onClick={() => run(q)}>{t.retry}</button>}
         </div>
       )}
 
       {st.s === "pick" && (
         <div className="card">
-          <h3>{t.pick}</h3>
+          <h2 className="eyebrow">{t.pick}</h2>
           <p className="small muted">{t.copycat}</p>
           <ul className="pick">
             {st.results.map((c) => (
@@ -191,7 +203,7 @@ export default function Checker({ initialToken, initialWallet, acceptLang, keyle
       {st.s === "wallet" && <WalletView d={st.data} lang={lang} onCheck={(m) => { setQ(m); loadToken(m); }} />}
 
       <section className="card custody">
-        <h3>🔑 {t.selfCustodyTitle}</h3>
+        <h2 className="eyebrow">🔑 {t.selfCustodyTitle}</h2>
         <p>{t.selfCustody}</p>
       </section>
 
@@ -249,7 +261,7 @@ function TokenView({ r, lang, sell, onSell, onShare }: { r: TokenReport; lang: L
         <button className="ghost share" onClick={onShare}>↗ {t.share}</button>
       </section>
       <section className="card">
-        <h3>{t.signals}</h3>
+        <h2 className="eyebrow">{t.signals}</h2>
         <ul className="signals">
           {signals.map((s) => <SignalRow key={s.id} s={s} r={r} lang={lang} />)}
         </ul>
@@ -290,7 +302,7 @@ function WalletView({ d, lang, onCheck }: { d: WalletResult; lang: Lang; onCheck
   if (!d.holdings.length) return <div className="card">{t.noTokens}</div>;
   return (
     <section className="card">
-      <h3>{t.wallet}</h3>
+      <h2 className="eyebrow">{t.wallet}</h2>
       <p className="small muted">{t.walletIntro(d.totalTokens, via)} {t.quickNote}</p>
       <ul className="holdings">
         {d.holdings.map((h) => {

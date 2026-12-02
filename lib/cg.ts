@@ -59,7 +59,7 @@ export function buildUrl(onchainPath: string, query: Record<string, string> = {}
  * GET an onchain endpoint. `onchainPath` is written without the "/onchain" prefix,
  * e.g. "/networks/solana/tokens/{mint}/info". `docKey` picks the docs link shown in the UI.
  */
-export async function cgGet<T = any>(onchainPath: string, docKey: keyof typeof DOCS | string, query: Record<string, string> = {}): Promise<{ json: T; source: Source }> {
+export async function cgGet<T = any>(onchainPath: string, docKey: keyof typeof DOCS | string, query: Record<string, string> = {}, opts: { timeoutMs?: number; retries?: number } = {}): Promise<{ json: T; source: Source }> {
   const cfg = getConfig();
   const endpoint = "/onchain" + onchainPath.replace(/(tokens|pools|wallets)\/(?!multi)[1-9A-HJ-NP-Za-km-z]{32,44}/g, "$1/{address}").replace(/multi\/[^/?]+/, "multi/{addresses}");
   const source: Source = { endpoint: "GET " + endpoint, docs: DOCS[docKey] || "https://docs.coingecko.com/reference/endpoint-overview", fetchedAt: new Date().toISOString() };
@@ -82,9 +82,10 @@ export async function cgGet<T = any>(onchainPath: string, docKey: keyof typeof D
   if (cfg.keyed) headers[cfg.keyHeader] = cfg.apiKey;
 
   const json = await gate(async () => {
-    const timeoutMs = 10_000;
+    const timeoutMs = opts.timeoutMs ?? 10_000;
+    const attempts = opts.retries ?? 3;
     let last: unknown;
-    for (let attempt = 0; attempt < 3; attempt++) {
+    for (let attempt = 0; attempt < attempts; attempt++) {
       try {
         const res = await fetch(url, { headers, cache: "no-store", signal: AbortSignal.timeout(timeoutMs) });
         if (res.status === 429 || res.status >= 500) {
@@ -99,7 +100,7 @@ export async function cgGet<T = any>(onchainPath: string, docKey: keyof typeof D
       } catch (e) {
         if (e instanceof CgError && e.status !== 429 && e.status < 500) throw e;
         last = e;
-        if (attempt < 2) await new Promise((r) => setTimeout(r, 500 * 2 ** attempt));
+        if (attempt < attempts - 1) await new Promise((r) => setTimeout(r, 500 * 2 ** attempt));
       }
     }
     if (last instanceof CgError) throw last;

@@ -71,6 +71,11 @@ export function evaluateSignals(f: Facts): Signal[] {
   }
 
   const age = ageDays(f.oldestPoolCreatedAt, f.now);
+  // "Deep market" = the biggest pool is liquid and the sample sale barely moves the price.
+  const deepMarket =
+    poolsOk && f.bestPoolLiquidityUsd != null &&
+    higherIsBetter(f.bestPoolLiquidityUsd, THRESHOLDS.liquidityUsd) === "green" &&
+    lowerIsBetter(estimateSlippagePct(f.sampleSellUsd, f.bestPoolLiquidityUsd), THRESHOLDS.slippagePct) === "green";
   out.push({
     id: "age",
     sourceKey: "pools",
@@ -97,8 +102,7 @@ export function evaluateSignals(f: Facts): Signal[] {
       id: "holders",
       sourceKey: f.topHolderPct != null ? "holders" : "info",
       value: f.top10HolderPct == null ? null : round(f.top10HolderPct, 1),
-      extra: { top1: f.topHolderPct == null ? null : round(f.topHolderPct, 1) },
-      level: worst(levels),
+      ...holdersLevel(worst(levels), deepMarket, f.topHolderPct),
     });
   } else {
     out.push({ id: "holders", sourceKey: "info", value: null, level: "unknown" });
@@ -131,24 +135,28 @@ export function evaluateSignals(f: Facts): Signal[] {
     out.push({ id: "sells", sourceKey: "trades", value: null, extra: { reason: "unavailable" }, level: "unknown" });
   }
 
-  out.push({
-    id: "gtscore",
-    sourceKey: "info",
-    value: f.gtScore == null ? null : round(f.gtScore, 0),
-    level: f.gtScore == null ? "unknown" : higherIsBetter(f.gtScore, THRESHOLDS.gtScore),
-  });
+  {
+    // GeckoTerminal's score is a general-purpose rating. On a deep, easy-to-sell market a low score is a
+    // caution, not a reason to say "hard to sell" (liquid-staking tokens and wrapped assets often score low).
+    let gtLevel: Level = f.gtScore == null ? "unknown" : higherIsBetter(f.gtScore, THRESHOLDS.gtScore);
+    const capped = gtLevel === "red" && deepMarket;
+    if (capped) gtLevel = "yellow";
+    out.push({ id: "gtscore", sourceKey: "info", value: f.gtScore == null ? null : round(f.gtScore, 0), extra: capped ? { capped: 1 } : undefined, level: gtLevel });
+  }
 
   if (f.volumeChangePct == null) {
     out.push({ id: "liqdrop", sourceKey: "ohlcv", value: null, level: "unknown" });
   } else {
     const v = f.volumeChangePct;
     const level: Level = v <= THRESHOLDS.volumeDropPct.red ? "red" : v <= THRESHOLDS.volumeDropPct.yellow ? "yellow" : "green";
+    // Trading volume falling does not stop you selling into a deep pool, so it is shown as information only there.
+    const informational = deepMarket && level !== "green";
     out.push({
       id: "liqdrop",
       sourceKey: "ohlcv",
       value: round(v, 1),
-      extra: { last6: f.volumeLast6hUsd ?? null, prev18: f.volumePrev18hUsd ?? null },
-      level,
+      extra: { last6: f.volumeLast6hUsd ?? null, prev18: f.volumePrev18hUsd ?? null, ...(informational ? { informational: 1 } : {}) },
+      level: informational ? "yellow" : level,
     });
   }
 
@@ -167,13 +175,22 @@ export function evaluateSignals(f: Facts): Signal[] {
 /** Signals that, on their own, block an easy exit. */
 const EXIT_CRITICAL = new Set(["liquidity", "slippage", "freeze", "honeypot", "sells", "liqdrop", "insider"]);
 
+function holdersLevel(level: Level, deepMarket: boolean, top1: number | null): { level: Level; extra: Record<string, number | null> } {
+  // Top-10 shares include liquidity-pool vaults, exchanges and locked team wallets, so on a deep market
+  // concentration alone is a caution (yellow), not a block. A single wallet above 50% stays red.
+  const capped = level === "red" && deepMarket && !(top1 != null && top1 > THRESHOLDS.topHolderPct.yellow);
+  return { level: capped ? "yellow" : level, extra: { top1: top1 == null ? null : round(top1, 1), ...(capped ? { capped: 1 } : {}) } };
+}
+
+export const MAX_SOFT_YELLOWS = 3;
+
 export function decide(signals: Signal[]): Verdict {
-  const counted = signals.filter((s) => !s.extra?.issuer);
+  const counted = signals.filter((s) => !s.extra?.issuer && !s.extra?.informational);
   const reds = counted.filter((s) => s.level === "red").map((s) => s.id);
   const yellows = counted.filter((s) => s.level === "yellow").map((s) => s.id);
   if (reds.length) return { level: "red", reasons: reds };
   const criticalYellow = yellows.filter((id) => EXIT_CRITICAL.has(id));
-  if (criticalYellow.length || yellows.length >= 2) return { level: "yellow", reasons: yellows };
+  if (criticalYellow.length || yellows.length >= MAX_SOFT_YELLOWS) return { level: "yellow", reasons: yellows };
   return { level: "green", reasons: yellows };
 }
 

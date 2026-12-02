@@ -47,7 +47,8 @@ A deterministic rules engine (`lib/rules.ts`, unit-tested in `tests/`) turns fac
 | Pool volume trend (last 6h vs previous 18h) | holds up | down 70%+ | down 90%+ |
 | Creator or large-holder selling | none seen | one of the two is selling | both are selling |
 
-- **Verdict:** any red means *Hard to sell*. Any yellow on an exit-critical signal (liquidity, price impact, freeze, honeypot, sells, volume drop, insider selling), or two or more yellows, means *Maybe, sell with care*. Otherwise the verdict is *Yes, you can likely sell it, for now*. Signals with no data are shown as "No data" and don't count — the app never invents a number.
+- **Verdict:** any red means *Hard to sell*. Any yellow on an exit-critical signal (liquidity, price impact, freeze, honeypot, sells, insider selling), or three or more yellows, means *Maybe, sell with care*. Otherwise the verdict is *Yes, you can likely sell it, for now*. Signals with no data are shown as "No data" and don't count — the app never invents a number.
+- **Deep-market context (added after a 15-token audit):** when the biggest pool is liquid (≥ $100k) and the sample sale barely moves the price, three signals are softened so blue chips are not flagged by noise: the volume trend is information only (falling volume doesn't stop you selling into a deep pool), and top-10 holder concentration and a low GeckoTerminal score are capped at yellow (pool vaults, exchanges and locked wallets inflate them). One wallet holding more than 50% stays red, and none of this applies on a thin market.
 - **Issuer-managed assets:** tokens that are GeckoTerminal-verified *and* listed on CoinGecko (USDC, wrapped assets) keep mint and freeze authority on purpose. We show it as a notice, but it doesn't drive the verdict.
 - **Price impact** uses the constant-product estimate `impact = sale / (reserve/2 + sale)`, and the UI also shows what you'd get back: `proceeds = sale × (reserve/2) / (reserve/2 + sale)`. Concentrated-liquidity pools can do better or worse, so this is always labelled an estimate.
 - **Unavailable data:** if a CoinGecko call fails or times out, that signal is "No data" (not red). A successful call that finds no pool is still red — that is a real "nobody to sell to", not a missing response.
@@ -98,7 +99,7 @@ npm test                       # rules engine + fixture tests
 | `COINGECKO_BASE_URL` | `https://pro-api.coingecko.com/api/v3` with a key, `https://api.geckoterminal.com/api/v2` without |
 | `COINGECKO_API_KEY_HEADER` | `x-cg-pro-api-key` (use `x-cg-demo-api-key` with a Demo key) |
 | `SOLANA_RPC_URL` | `https://api.mainnet-beta.solana.com` |
-| `WALLET_ANALYZE_LIMIT` | 10 with a key, 3 keyless (full reports in wallet mode) |
+| `WALLET_ANALYZE_LIMIT` | 6 with a key, 3 keyless (full reports in wallet mode) |
 | `SITE_URL` | used for share-card links (Vercel sets `VERCEL_URL`) |
 
 ### Deploy on Vercel
