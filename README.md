@@ -1,0 +1,114 @@
+# ExitLight
+
+**Know if you can sell before you buy.**  
+**Saiba se dá pra vender antes de comprar.**
+
+ExitLight is a beginner-friendly web app for Solana tokens. Paste a token address, a token name, or a wallet address (or connect a wallet). You get a traffic-light verdict in plain **English or Brazilian Portuguese**, built from CoinGecko onchain data, with every number linked to the endpoint it came from.
+
+The question the app answers is simple: **can I actually get my money back out?** In Portuguese the headline stays *Dá pra vender?*
+
+Built for the **Long Tail hackathon (CoinGecko API × Superteam), Consumer Apps track**. All code in this repository was written from **1 Dec 2026** onwards, during the hackathon window.
+
+| Token check (EN) | Risky token (PT) | Wallet mode | Share card |
+|---|---|---|---|
+| ![](docs/screenshots/02-token-green-en.png) | ![](docs/screenshots/03-token-red-pt.png) | ![](docs/screenshots/04-wallet-en.png) | ![](docs/screenshots/05-share-card-pt.png) |
+
+## Why this exists
+
+Most token checkers answer "is this safe to buy?". Beginners get hurt on the other side: they buy something on the long tail and later discover there's no market deep enough to sell, the creator can freeze their tokens, or nobody has managed to sell in 24 hours. ExitLight focuses on the **exit**:
+
+- **Cost to sell your actual size.** Choose a sale size (or, in wallet mode, your whole holding) and see the estimated price impact.
+- **Exit blockers.** Freeze authority, honeypot flags, zero sells despite many buys, dead markets.
+- **Context.** Market age, holder concentration, mint authority and the GeckoTerminal score.
+- **Copycat protection.** Name search ranks CoinGecko-listed tokens first, and caps any pool's liquidity at the token-level reserve, so a fake pool with a worthless quote token can't look "deep".
+
+## How the verdict works
+
+A deterministic rules engine (`lib/rules.ts`, unit-tested in `tests/`) turns facts into signals and one verdict. These thresholds are this app's own rules, not CoinGecko fields:
+
+| Signal | Green | Yellow | Red |
+|---|---|---|---|
+| Liquidity of best pool (capped at token reserve) | ≥ $100k | $10k – $100k | < $10k or no pool |
+| Estimated price impact for the sale size | ≤ 2% | 2 – 10% | > 10% |
+| Age of the oldest pool | ≥ 30 days | 3 – 30 days | < 3 days |
+| Mint authority | none | – | live |
+| Freeze authority | none | – | live |
+| Honeypot flag | no | – | yes |
+| Top-10 holders share (and largest holder, with key) | ≤ 50% (≤ 20%) | ≤ 80% (≤ 50%) | above |
+| 24h trades on best pool | normal | sells > 70% of volume | no trades, or ≥ 10 buys and 0 sells |
+| GeckoTerminal score | ≥ 70 | 40 – 70 | < 40 |
+
+- **Verdict:** any red means *Hard to sell*. Any yellow on an exit-critical signal (liquidity, price impact, freeze, honeypot, sells), or two or more yellows, means *Maybe, sell with care*. Otherwise the verdict is *Yes, you can likely sell it, for now*. Signals with no data are shown as "No data" and don't count.
+- **Issuer-managed assets:** tokens that are GeckoTerminal-verified *and* listed on CoinGecko (USDC, wrapped assets) keep mint and freeze authority on purpose. We show it as a notice, but it doesn't drive the verdict.
+- **Price impact** uses the constant-product estimate `impact = sale / (reserve/2 + sale)`. Concentrated-liquidity pools can do better or worse, so the UI always labels it an estimate.
+
+## How CoinGecko API is used
+
+All calls go through server-side Next.js routes (`app/api/*`), so the key never reaches the browser. Onchain endpoints use network id `solana`.
+
+| Endpoint | Used for | Plan |
+|---|---|---|
+| `GET /onchain/networks/solana/tokens/{address}/info` | name, logo, mint/freeze authority, honeypot flag, holder distribution (top 10), GT score, verified/listed status | public |
+| `GET /onchain/networks/solana/tokens/{address}` | token-level total reserve (caps inflated pools) | public |
+| `GET /onchain/networks/solana/tokens/{address}/pools` | best exit pool, liquidity, oldest pool age | public |
+| `GET /onchain/networks/solana/pools/{address}/trades` | last-24h buys vs sells of this token on the best pool | public |
+| `GET /onchain/search/pools?network=solana` | name and symbol search | public |
+| `GET /onchain/networks/solana/tokens/multi/{addresses}` | candidate enrichment, wallet pricing (keyless fallback) | public (50 per call on Analyst) |
+| `GET /onchain/networks/solana/tokens/{address}/top_holders` | largest single holder | **Analyst+** |
+| `GET /onchain/wallets/{address}/balances?networks=solana` | wallet holdings with USD value and token reserve | **Analyst+** |
+
+Every signal in the UI shows its endpoint, a link to the endpoint docs and a link to the same data on GeckoTerminal. Data is attributed as "Data by CoinGecko API", following the [attribution guide](https://brand.coingecko.com/resources/attribution-guide).
+
+## How Solana is used
+
+- **Solana onchain data:** every signal is about Solana tokens, pools and trades (CoinGecko onchain, network `solana`).
+- **Solana JSON-RPC** (`lib/solana.ts`):
+  - `getAccountInfo` tells a token mint (SPL Token or Token-2022) apart from a wallet.
+  - `getTokenAccountsByOwner` lists wallet tokens across both token programs when no API key is set.
+- **Wallet connect:** "Use my wallet" asks an injected Solana wallet for the public key only. No signature, no transaction, and nothing leaves your device except the public address.
+
+## Setup
+
+Requirements: Node 20+.
+
+```bash
+npm install
+cp .env.example .env.local     # then put your CoinGecko API key in .env.local
+npm run dev                    # http://localhost:3000
+npm test                       # rules engine + fixture tests
+```
+
+- **Without a key**, the app runs in keyless demo mode against the public GeckoTerminal API (same CoinGecko onchain data, lower rate limits). Largest-holder and wallet-balances data are skipped, and wallets are listed via Solana RPC.
+- **Offline**, set `DATA_MODE=fixtures` to replay the recorded responses in `fixtures/`. To re-record keyless responses, run `DATA_MODE=record COINGECKO_API_KEY= npm run dev -- -p 3200`, then `npm run record-fixtures`.
+
+| Env var | Default |
+|---|---|
+| `COINGECKO_API_KEY` | empty (keyless mode) |
+| `COINGECKO_BASE_URL` | `https://pro-api.coingecko.com/api/v3` with a key, `https://api.geckoterminal.com/api/v2` without |
+| `COINGECKO_API_KEY_HEADER` | `x-cg-pro-api-key` (use `x-cg-demo-api-key` with a Demo key) |
+| `SOLANA_RPC_URL` | `https://api.mainnet-beta.solana.com` |
+| `WALLET_ANALYZE_LIMIT` | 10 with a key, 3 keyless (full reports in wallet mode) |
+| `SITE_URL` | used for share-card links (Vercel sets `VERCEL_URL`) |
+
+### Deploy on Vercel
+
+Import the repo, add `COINGECKO_API_KEY` as an environment variable, and deploy. No other configuration is needed.
+
+## Project layout
+
+```
+app/page.tsx, components/Checker.tsx   UI (mobile-first, dark, EN/PT)
+app/api/check|token|wallet|card        server routes (key stays server-side); card = 1200×630 share image
+lib/rules.ts                           deterministic rules engine
+lib/analyze.ts, lib/wallet.ts          fact gathering from CoinGecko onchain endpoints
+lib/cg.ts, lib/config.ts               API client: configurable base URL/header, cache, rate gate, fixtures
+lib/solana.ts                          Solana RPC helpers
+lib/i18n.ts                            plain-language copy (EN / PT-BR)
+tests/                                 unit + fixture tests (vitest)
+```
+
+## Safety
+
+Educational tool, not financial advice. Verdicts come from simple public rules applied to onchain data, which can lag or change within minutes. The app never asks for a seed phrase or signature. Self-custody tip: keep your recovery phrase offline and never share it with anyone.
+
+Built with AI coding assistance.
