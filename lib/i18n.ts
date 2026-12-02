@@ -1,7 +1,17 @@
 // Plain-language copy in English and Brazilian Portuguese. Shared by client and server.
 import type { Lang, Level, Signal, SignalId } from "./types";
 
-export const fmtPct = (n: number, lang: Lang) => n > 0 && n < 0.1 ? (lang === "pt" ? "< 0,1%" : "< 0.1%") : new Intl.NumberFormat(lang === "pt" ? "pt-BR" : "en-US", { maximumFractionDigits: 1 }).format(n) + "%";
+export const fmtPct = (n: number, lang: Lang) => {
+  const loc = lang === "pt" ? "pt-BR" : "en-US";
+  if (n > 0 && n < 0.01) return lang === "pt" ? "< 0,01%" : "< 0.01%";
+  const digits = n < 1 ? 2 : 1;
+  return new Intl.NumberFormat(loc, { maximumFractionDigits: digits }).format(n) + "%";
+};
+/** Exact dollars with cents (for "what you'd get back"). */
+export const usdExact = (n: number | null | undefined, lang: Lang) => {
+  if (n == null || !Number.isFinite(n)) return "—";
+  return (lang === "pt" ? "US$ " : "$") + new Intl.NumberFormat(lang === "pt" ? "pt-BR" : "en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(n);
+};
 export const usd = (n: number | null | undefined, lang: Lang) => {
   if (n == null || !Number.isFinite(n)) return "—";
   const loc = lang === "pt" ? "pt-BR" : "en-US";
@@ -49,7 +59,7 @@ export const UI = {
     docs: "endpoint docs",
     view: "see it on GeckoTerminal",
     sampleSell: "Sell size to test",
-    youGet: (got: string, impact: string) => `You'd get ~${got} back (−${impact}).`,
+    youGet: (got: string, impact: string) => `You'd get ~${got} back (${impact} price impact).`,
     veryNew: "Very new token",
     estimate: "estimate",
     wallet: "Your wallet",
@@ -105,7 +115,7 @@ export const UI = {
     docs: "documentação do endpoint",
     view: "ver no GeckoTerminal",
     sampleSell: "Valor de venda para testar",
-    youGet: (got: string, impact: string) => `Você receberia cerca de ${got} (−${impact}).`,
+    youGet: (got: string, impact: string) => `Você receberia cerca de ${got} (${impact} de impacto no preço).`,
     veryNew: "Token muito novo",
     estimate: "estimativa",
     wallet: "Sua carteira",
@@ -137,7 +147,7 @@ export const UI = {
 
 export const SIGNAL_TITLE: Record<SignalId, Record<Lang, string>> = {
   liquidity: { en: "Money in the market", pt: "Dinheiro no mercado" },
-  slippage: { en: "Cost to sell", pt: "Custo pra vender" },
+  slippage: { en: "You'd get back", pt: "Você recebe" },
   age: { en: "How old the market is", pt: "Idade do mercado" },
   mint: { en: "Can the creator print more?", pt: "O criador pode emitir mais?" },
   freeze: { en: "Can the creator freeze your tokens?", pt: "O criador pode congelar seus tokens?" },
@@ -170,11 +180,11 @@ export function describe(s: Signal, lang: Lang): { value: string; text: string }
       if (v == null && s.extra?.reason === "unavailable") return { value: "—", text: pt ? "Não deu pra estimar o que você receberia: os dados do pool não chegaram." : "We couldn't estimate what you'd get back: pool data didn't arrive." };
       if (v == null) return { value: "—", text: pt ? "Sem pool, não dá pra estimar." : "No pool, so no estimate." };
       const p = fmtPct(v, lang);
-      const got = s.extra?.proceedsUsd != null ? usd(Number(s.extra.proceedsUsd), lang) : null;
+      const got = s.extra?.proceedsUsd != null ? usdExact(Number(s.extra.proceedsUsd), lang) : null;
       return { value: got ? `~${got}` : `≈ ${p}`, text:
-        L === "green" ? (pt ? `Vendendo ${sell}, você receberia cerca de ${got ?? "—"} (−${p} de impacto de preço).` : `Selling ${sell}, you'd get ~${got ?? "—"} back (−${p} price impact).`)
-        : L === "yellow" ? (pt ? `Vendendo ${sell}, você receberia cerca de ${got ?? "—"} (−${p} no impacto de preço).` : `Selling ${sell}, you'd get ~${got ?? "—"} back (−${p} price impact).`)
-        : (pt ? `Vendendo ${sell}, você receberia só cerca de ${got ?? "—"} (−${p} no impacto de preço). Caro demais.` : `Selling ${sell}, you'd get only ~${got ?? "—"} back (−${p} price impact). That's very expensive.`) };
+        L === "green" ? (pt ? `Vendendo ${sell}, você receberia cerca de ${got ?? "—"} (${p} de impacto no preço).` : `Selling ${sell}, you'd get ~${got ?? "—"} back (${p} price impact).`)
+        : L === "yellow" ? (pt ? `Vendendo ${sell}, você receberia cerca de ${got ?? "—"} (${p} de impacto no preço).` : `Selling ${sell}, you'd get ~${got ?? "—"} back (${p} price impact).`)
+        : (pt ? `Vendendo ${sell}, você receberia só cerca de ${got ?? "—"} (${p} de impacto no preço). Caro demais.` : `Selling ${sell}, you'd get only ~${got ?? "—"} back (${p} price impact). That's very expensive.`) };
     }
     case "age": {
       const v = s.value as number | null;
@@ -234,7 +244,7 @@ export function describe(s: Signal, lang: Lang): { value: string; text: string }
       return { value: signed, text:
         L === "red" ? (pt ? `O volume do pool nas últimas 6h caiu ${p} em relação às 18h anteriores. O mercado pode estar secando.` : `Pool volume in the last 6 hours is down ${p} versus the previous 18 hours. The market may be drying up.`)
         : L === "yellow" ? (pt ? `O volume do pool nas últimas 6h caiu ${p} em relação às 18h anteriores.` : `Pool volume in the last 6 hours is down ${p} versus the previous 18 hours.`)
-        : (pt ? `O volume do pool nas últimas 6h está estável ou maior (− não caiu; variação ${signed} vs. as 18h anteriores).` : `Pool volume in the last 6 hours is steady or higher (change ${signed} vs. the previous 18 hours).`) };
+        : (pt ? `O volume do pool nas últimas 6h está estável ou maior (variação ${signed} em relação às 18h anteriores).` : `Pool volume in the last 6 hours is steady or higher (change ${signed} vs. the previous 18 hours).`) };
     }
     case "insider": {
       const v = s.value as number | null;

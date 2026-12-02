@@ -103,3 +103,14 @@ describe("volumeTrendFromOhlcv", () => {
     expect(t.changePct).toBeCloseTo(300, 5);
   });
 });
+
+import { fmtPct, usdExact } from "@/lib/i18n";
+describe("number formatting for the sell simulation", () => {
+  it("shows cents for proceeds and a two-decimal impact for tiny values", () => {
+    expect(usdExact(499.82, "en")).toBe("$499.82");
+    expect(usdExact(4981.68, "pt")).toBe("US$ 4.981,68");
+    expect(fmtPct(0.036, "en")).toBe("0.04%");
+    expect(fmtPct(0.004, "pt")).toBe("< 0,01%");
+    expect(fmtPct(12.34, "en")).toBe("12.3%");
+  });
+});

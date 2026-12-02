@@ -2,7 +2,7 @@
 import { ImageResponse } from "next/og";
 import { analyzeToken } from "@/lib/analyze";
 import { isSolanaAddress } from "@/lib/solana";
-import { UI, SIGNAL_TITLE, describe, usd, fmtPct } from "@/lib/i18n";
+import { UI, SIGNAL_TITLE, describe, usd, usdExact, fmtPct } from "@/lib/i18n";
 import type { Lang } from "@/lib/types";
 import { isLang, langFromAccept } from "@/lib/lang";
 import { AUTHOR_CREDIT } from "@/lib/brand";
@@ -29,7 +29,7 @@ export async function GET(req: Request) {
   const slip = r.signals.find((s) => s.id === "slippage");
   const proceeds = slip?.extra?.proceedsUsd;
   const impact = typeof slip?.value === "number" ? slip.value : null;
-  const youGet = proceeds != null && impact != null ? t.youGet(usd(Number(proceeds), lang), fmtPct(impact, lang)) : null;
+  const youGet = proceeds != null && impact != null ? t.youGet(usdExact(Number(proceeds), lang), fmtPct(impact, lang)) : null;
   const lamps: Array<"green" | "yellow" | "red"> = ["green", "yellow", "red"];
   return new ImageResponse(
     (
@@ -109,7 +109,17 @@ export async function GET(req: Request) {
         </div>
       </div>
     ),
-    { width: 1200, height: 630, headers: { "cache-control": "public, max-age=300" } },
+    {
+      width: 1200,
+      height: 630,
+      headers: {
+        // The card depends on ?t= and ?lang= (and Accept-Language when lang is absent): key the CDN cache on all three.
+        "cache-control": "public, max-age=0, must-revalidate",
+        "netlify-cdn-cache-control": "public, max-age=300, stale-while-revalidate=60",
+        "netlify-vary": "query=t|lang, header=accept-language",
+        vary: "accept-language",
+      },
+    },
   );
 }
 const rank = (l: string) => (l === "red" ? 0 : l === "yellow" ? 1 : 2);

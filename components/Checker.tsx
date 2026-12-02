@@ -1,6 +1,6 @@
 "use client";
 import { useCallback, useEffect, useState } from "react";
-import { UI, SIGNAL_TITLE, LEVEL_LABEL, describe, usd, fmtPct } from "@/lib/i18n";
+import { UI, SIGNAL_TITLE, LEVEL_LABEL, describe, usd, usdExact, fmtPct } from "@/lib/i18n";
 import type { Lang, Signal, TokenReport } from "@/lib/types";
 import { LANG_STORAGE_KEY, isLang, langFromNavigator } from "@/lib/lang";
 import { AUTHOR_CREDIT, AUTHOR_URL } from "@/lib/brand";
@@ -238,7 +238,7 @@ function TokenView({ r, lang, sell, onSell, onShare }: { r: TokenReport; lang: L
           </div>
         </div>
         {proceeds != null && impact != null && (
-          <p className="proceeds">{t.youGet(usd(Number(proceeds), lang), fmtPct(impact, lang))}</p>
+          <p className="proceeds">{t.youGet(usdExact(Number(proceeds), lang), fmtPct(impact, lang))}</p>
         )}
         <div className="row">
           <span className="small muted">{t.sampleSell}:</span>
