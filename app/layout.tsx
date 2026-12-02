@@ -1,5 +1,7 @@
 import "./globals.css";
 import type { Metadata, Viewport } from "next";
+import { headers } from "next/headers";
+import { langFromAccept } from "@/lib/lang";
 
 export const metadata: Metadata = {
   metadataBase: new URL(process.env.SITE_URL || (process.env.VERCEL_URL ? `https://${process.env.VERCEL_URL}` : "http://localhost:3000")),
@@ -8,9 +10,10 @@ export const metadata: Metadata = {
 };
 export const viewport: Viewport = { width: "device-width", initialScale: 1, themeColor: "#0b0f17" };
 
-export default function RootLayout({ children }: { children: React.ReactNode }) {
+export default async function RootLayout({ children }: { children: React.ReactNode }) {
+  const lang = langFromAccept((await headers()).get("accept-language"));
   return (
-    <html lang="pt-BR">
+    <html lang={lang === "pt" ? "pt-BR" : "en"}>
       <body>{children}</body>
     </html>
   );

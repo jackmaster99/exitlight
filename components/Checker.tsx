@@ -2,6 +2,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { UI, SIGNAL_TITLE, LEVEL_LABEL, describe, usd, fmtPct } from "@/lib/i18n";
 import type { Lang, Signal, TokenReport } from "@/lib/types";
+import { LANG_STORAGE_KEY, isLang, langFromNavigator } from "@/lib/lang";
 
 type WalletResult = {
   holdings: { mint: string; symbol: string | null; name: string | null; amount: number; valueUsd: number | null; reserveUsd: number | null; quick: { level: "green" | "yellow" | "red"; slippagePct: number | null } | null; report: TokenReport | null; error?: string }[];
@@ -24,8 +25,8 @@ const EXAMPLES = [
   { label: "JUP", q: "JUPyiwrYJFskUPiHa7hkeR8VUtAeFoSYbKedZNsDvCN" },
 ];
 
-export default function Checker({ initialToken, initialWallet, initialLang, keyless }: { initialToken?: string; initialWallet?: string; initialLang?: string; keyless: boolean }) {
-  const [lang, setLang] = useState<Lang>(initialLang === "en" ? "en" : "pt");
+export default function Checker({ initialToken, initialWallet, acceptLang, keyless }: { initialToken?: string; initialWallet?: string; acceptLang?: Lang; keyless: boolean }) {
+  const [lang, setLang] = useState<Lang>(acceptLang ?? "en");
   const [q, setQ] = useState(initialToken || initialWallet || "");
   const [st, setSt] = useState<State>({ s: "idle" });
   const [sell, setSell] = useState(500);
@@ -35,12 +36,24 @@ export default function Checker({ initialToken, initialWallet, initialLang, keyl
   const shown = masked && isSolanaAddress(q) ? short(q) : q;
 
   useEffect(() => {
-    if (!initialLang && typeof navigator !== "undefined" && !navigator.language.toLowerCase().startsWith("pt")) setLang("en");
-  }, [initialLang]);
+    const saved = localStorage.getItem(LANG_STORAGE_KEY);
+    const next: Lang = isLang(saved) ? saved : langFromNavigator(navigator);
+    setLang(next);
+    document.documentElement.lang = next === "pt" ? "pt-BR" : "en";
+  }, []);
+
+  useEffect(() => {
+    document.documentElement.lang = lang === "pt" ? "pt-BR" : "en";
+  }, [lang]);
+
+  const setLangPersist = (next: Lang) => {
+    setLang(next);
+    localStorage.setItem(LANG_STORAGE_KEY, next);
+  };
 
   const setUrl = (params: Record<string, string>) => {
     const u = new URL(window.location.href);
-    u.search = new URLSearchParams({ ...params, lang }).toString();
+    u.search = new URLSearchParams(params).toString();
     window.history.replaceState(null, "", u.toString());
   };
 
@@ -101,7 +114,7 @@ export default function Checker({ initialToken, initialWallet, initialLang, keyl
   };
 
   const share = async (mint: string) => {
-    const url = `${window.location.origin}/?t=${mint}&lang=${lang}`;
+    const url = `${window.location.origin}/?t=${mint}`;
     try {
       if (navigator.share) await navigator.share({ title: t.title, url });
       else { await navigator.clipboard.writeText(url); setToast(t.copied); setTimeout(() => setToast(""), 2000); }
@@ -112,7 +125,7 @@ export default function Checker({ initialToken, initialWallet, initialLang, keyl
     <main className="wrap">
       <header className="top">
         <div className="brand"><span className="dot g" /><span className="dot y" /><span className="dot r" /><span className="brandname">{t.brand}</span></div>
-        <button className="lang" onClick={() => setLang(lang === "pt" ? "en" : "pt")} aria-label="language">{t.lang}</button>
+        <button className="lang" onClick={() => setLangPersist(lang === "pt" ? "en" : "pt")} aria-label="language">{t.lang}</button>
       </header>
       <h1>{t.title}</h1>
       <p className="tag">{t.tagline}</p>

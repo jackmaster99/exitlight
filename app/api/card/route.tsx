@@ -4,6 +4,7 @@ import { analyzeToken } from "@/lib/analyze";
 import { isSolanaAddress } from "@/lib/solana";
 import { UI, SIGNAL_TITLE, describe } from "@/lib/i18n";
 import type { Lang } from "@/lib/types";
+import { isLang, langFromAccept } from "@/lib/lang";
 
 export const dynamic = "force-dynamic";
 
@@ -12,7 +13,8 @@ const COLORS = { green: "#22c55e", yellow: "#facc15", red: "#ef4444", unknown: "
 export async function GET(req: Request) {
   const p = new URL(req.url).searchParams;
   const mint = (p.get("t") || "").trim();
-  const lang: Lang = p.get("lang") === "pt" ? "pt" : "en";
+  const requested = p.get("lang");
+  const lang: Lang = isLang(requested) ? requested : langFromAccept(req.headers.get("accept-language"));
   const t = UI[lang];
   if (!isSolanaAddress(mint)) return new Response("bad mint", { status: 400 });
   let r;
