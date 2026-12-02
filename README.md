@@ -1,5 +1,7 @@
 # ExitLight
 
+**Live app:** [https://exitlight.netlify.app](https://exitlight.netlify.app)
+
 **Know if you can sell before you buy.**  
 **Saiba se dá pra vender antes de comprar.**
 

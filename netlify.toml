@@ -1,0 +1,8 @@
+# Next.js 15 App Router. Netlify applies the OpenNext adapter automatically.
+# Do not pin @netlify/plugin-nextjs — Netlify updates it on each build.
+[build]
+  command = "npm run build"
+  publish = ".next"
+
+[build.environment]
+  NODE_VERSION = "22"
