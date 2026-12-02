@@ -124,7 +124,7 @@ describe("verdict", () => {
   });
 
   it("holder concentration uses the worse of top-10 and top-1", () => {
-    expect(sig({ ...healthy, top10HolderPct: 40, topHolderPct: 60 }, "holders").level).toBe("red");
+    expect(sig({ ...healthy, bestPoolLiquidityUsd: 40_000, top10HolderPct: 40, topHolderPct: 60 }, "holders").level).toBe("red");
     // On a thin market, concentration stays red
     expect(sig({ ...healthy, bestPoolLiquidityUsd: 40_000, top10HolderPct: 85 }, "holders").level).toBe("red");
   });
@@ -255,5 +255,18 @@ describe("creator / top-holder selling", () => {
   it("is red if both the creator and a large holder are selling", () => {
     expect(sig({ ...healthy, insiderSells: { creator: 1, topHolders: 3 } }, "insider").level).toBe("red");
     expect(evaluate({ ...healthy, insiderSells: { creator: 1, topHolders: 3 } }).verdict.level).toBe("red");
+  });
+});
+
+describe("heavy selling on a deep market", () => {
+  const heavy = { buys: 78, sells: 222, buyUsd: 1000, sellUsd: 9000, uniqueSellers: 12 };
+  it("is information only when many wallets managed to sell", () => {
+    const e = evaluate({ ...healthy, trades24h: heavy });
+    expect(e.signals.find((x) => x.id === "sells")?.level).toBe("yellow");
+    expect(e.verdict.level).toBe("green");
+  });
+  it("still makes the verdict yellow on a thin market", () => {
+    const e = evaluate({ ...healthy, bestPoolLiquidityUsd: 40_000, trades24h: heavy });
+    expect(e.verdict.level).not.toBe("green");
   });
 });

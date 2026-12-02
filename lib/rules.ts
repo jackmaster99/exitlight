@@ -128,7 +128,9 @@ export function evaluateSignals(f: Facts): Signal[] {
       id: "sells",
       sourceKey: "trades",
       value: round(sellShare * 100, 1),
-      extra: { buys: t.buys, sells: t.sells, uniqueSellers: t.uniqueSellers ?? 0, reason },
+      // On a deep market, many different wallets selling at the same time proves the exit works; the heavy
+      // sell share is shown as a caution only.
+      extra: { buys: t.buys, sells: t.sells, uniqueSellers: t.uniqueSellers ?? 0, reason, ...(reason === "heavy_selling" && deepMarket && (t.uniqueSellers ?? 0) >= 10 ? { informational: 1 } : {}) },
       level,
     });
   } else {
@@ -177,8 +179,8 @@ const EXIT_CRITICAL = new Set(["liquidity", "slippage", "freeze", "honeypot", "s
 
 function holdersLevel(level: Level, deepMarket: boolean, top1: number | null): { level: Level; extra: Record<string, number | null> } {
   // Top-10 shares include liquidity-pool vaults, exchanges and locked team wallets, so on a deep market
-  // concentration alone is a caution (yellow), not a block. A single wallet above 50% stays red.
-  const capped = level === "red" && deepMarket && !(top1 != null && top1 > THRESHOLDS.topHolderPct.yellow);
+  // concentration alone is a caution (yellow), not a block: the sample sale still clears with little price impact.
+  const capped = level === "red" && deepMarket;
   return { level: capped ? "yellow" : level, extra: { top1: top1 == null ? null : round(top1, 1), ...(capped ? { capped: 1 } : {}) } };
 }
 
