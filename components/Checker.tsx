@@ -3,6 +3,7 @@ import { useCallback, useEffect, useState } from "react";
 import { UI, SIGNAL_TITLE, LEVEL_LABEL, describe, usd, fmtPct } from "@/lib/i18n";
 import type { Lang, Signal, TokenReport } from "@/lib/types";
 import { LANG_STORAGE_KEY, isLang, langFromNavigator } from "@/lib/lang";
+import { AUTHOR_CREDIT, AUTHOR_URL } from "@/lib/brand";
 
 type WalletResult = {
   holdings: { mint: string; symbol: string | null; name: string | null; amount: number; valueUsd: number | null; reserveUsd: number | null; quick: { level: "green" | "yellow" | "red"; slippagePct: number | null } | null; report: TokenReport | null; error?: string }[];
@@ -28,7 +29,7 @@ const EXAMPLES = [
 export default function Checker({ initialToken, initialWallet, acceptLang, keyless }: { initialToken?: string; initialWallet?: string; acceptLang?: Lang; keyless: boolean }) {
   const [lang, setLang] = useState<Lang>(acceptLang ?? "en");
   const [q, setQ] = useState(initialToken || initialWallet || "");
-  const [st, setSt] = useState<State>({ s: "idle" });
+  const [st, setSt] = useState<State>(() => (initialToken || initialWallet ? { s: "loading" } : { s: "idle" }));
   const [sell, setSell] = useState(500);
   const [toast, setToast] = useState("");
   const [masked, setMasked] = useState(false);
@@ -124,8 +125,11 @@ export default function Checker({ initialToken, initialWallet, acceptLang, keyle
   return (
     <main className="wrap">
       <header className="top">
-        <div className="brand"><span className="dot g" /><span className="dot y" /><span className="dot r" /><span className="brandname">{t.brand}</span></div>
-        <button className="lang" onClick={() => setLangPersist(lang === "pt" ? "en" : "pt")} aria-label="language">{t.lang}</button>
+        <div className="brandblock">
+          <div className="brand" aria-hidden="true"><span className="dot g" /><span className="dot y" /><span className="dot r" /><span className="brandname">{t.brand}</span></div>
+          <a className="byline" href={AUTHOR_URL} target="_blank" rel="noreferrer">{t.by} {AUTHOR_CREDIT}</a>
+        </div>
+        <button className="lang" onClick={() => setLangPersist(lang === "pt" ? "en" : "pt")} aria-label={lang === "pt" ? "Mudar para inglês" : "Switch to Portuguese"}>{t.lang}</button>
       </header>
       <h1>{t.title}</h1>
       <p className="tag">{t.tagline}</p>
@@ -142,8 +146,24 @@ export default function Checker({ initialToken, initialWallet, acceptLang, keyle
         ))}
       </div>
 
-      {st.s === "loading" && <div className="card center"><div className="spinner" />{t.loading}</div>}
-      {st.s === "error" && <div className="card err">{st.msg}</div>}
+      {st.s === "idle" && (
+        <div className="card empty">
+          <TrafficLight />
+          <p>{t.emptyHint}</p>
+        </div>
+      )}
+      {st.s === "loading" && (
+        <div className="card empty" role="status" aria-live="polite">
+          <TrafficLight pulse />
+          <p>{t.loading}</p>
+        </div>
+      )}
+      {st.s === "error" && (
+        <div className="card err empty" role="alert">
+          <TrafficLight active="red" />
+          <p>{st.msg}</p>
+        </div>
+      )}
 
       {st.s === "pick" && (
         <div className="card">
@@ -176,6 +196,9 @@ export default function Checker({ initialToken, initialWallet, acceptLang, keyle
       </section>
 
       <footer className="foot">
+        <p className="small">
+          <a className="byline" href={AUTHOR_URL} target="_blank" rel="noreferrer">{t.by} {AUTHOR_CREDIT}</a>
+        </p>
         <p className="small muted">{t.disclaimer}</p>
         <p className="small">
           <a href="https://www.coingecko.com/en/api?utm_source=exitlight&utm_medium=referral" target="_blank" rel="noreferrer">{t.attribution}</a>
@@ -206,12 +229,14 @@ function TokenView({ r, lang, sell, onSell, onShare }: { r: TokenReport; lang: L
             <code className="small muted">{short(r.meta.mint)}</code>
           </div>
         </div>
-        <div className="light">
-          <span className={`lamp ${r.verdict.level}`} />
-          <h2>{t.verdict[r.verdict.level]}</h2>
-          {age?.level === "red" && <span className="newpill">{t.veryNew}</span>}
+        <div className="hero">
+          <TrafficLight active={r.verdict.level} />
+          <div className="copy">
+            <h2>{t.verdict[r.verdict.level]}</h2>
+            {age?.level === "red" && <span className="newpill">{t.veryNew}</span>}
+            <p>{t.verdictSub[r.verdict.level]}</p>
+          </div>
         </div>
-        <p>{t.verdictSub[r.verdict.level]}</p>
         {proceeds != null && impact != null && (
           <p className="proceeds">{t.youGet(usd(Number(proceeds), lang), fmtPct(impact, lang))}</p>
         )}
@@ -287,6 +312,17 @@ function WalletView({ d, lang, onCheck }: { d: WalletResult; lang: Lang; onCheck
         <a href="https://www.coingecko.com/en/api?utm_source=exitlight&utm_medium=referral" target="_blank" rel="noreferrer">{t.attributionOnchain}</a>
       </p>
     </section>
+  );
+}
+
+function TrafficLight({ active, pulse }: { active?: "green" | "yellow" | "red" | null; pulse?: boolean }) {
+  const lamps: Array<"green" | "yellow" | "red"> = ["green", "yellow", "red"];
+  return (
+    <div className={`housing ${pulse ? "pulse" : ""}`} aria-hidden="true">
+      {lamps.map((c) => (
+        <span key={c} className={`lamp ${c} ${active === c ? "on" : ""}`} />
+      ))}
+    </div>
   );
 }
 

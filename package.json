@@ -2,7 +2,7 @@
   "name": "exitlight",
   "version": "0.1.0",
   "private": true,
-  "description": "Dá pra vender? / Can I actually sell this? ExitLight — know if you can sell a Solana token before you buy. Powered by CoinGecko API onchain data.",
+  "description": "D\u00e1 pra vender? / Can I actually sell this? ExitLight \u2014 know if you can sell a Solana token before you buy. Powered by CoinGecko API onchain data.",
   "scripts": {
     "dev": "next dev",
     "build": "next build",
@@ -23,5 +23,9 @@
     "@types/react": "^19.3.3",
     "typescript": "^6.0.3",
     "vitest": "^5.1.2"
+  },
+  "author": {
+    "name": "@jackmaster273",
+    "url": "https://x.com/jackmaster273"
   }
 }

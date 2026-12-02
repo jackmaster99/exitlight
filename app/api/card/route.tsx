@@ -5,10 +5,11 @@ import { isSolanaAddress } from "@/lib/solana";
 import { UI, SIGNAL_TITLE, describe, usd, fmtPct } from "@/lib/i18n";
 import type { Lang } from "@/lib/types";
 import { isLang, langFromAccept } from "@/lib/lang";
+import { AUTHOR_CREDIT } from "@/lib/brand";
 
 export const dynamic = "force-dynamic";
 
-const COLORS = { green: "#22c55e", yellow: "#facc15", red: "#ef4444", unknown: "#64748b" } as const;
+const COLORS = { green: "#3ee08f", yellow: "#f0c14b", red: "#ff5c5c", unknown: "#6b7280" } as const;
 
 export async function GET(req: Request) {
   const p = new URL(req.url).searchParams;
@@ -38,8 +39,8 @@ export async function GET(req: Request) {
           height: "100%",
           display: "flex",
           flexDirection: "column",
-          background: "linear-gradient(180deg, #101828 0%, #0b0f17 55%)",
-          color: "#e5e7eb",
+          background: "linear-gradient(180deg, #12141c 0%, #07080c 55%)",
+          color: "#f3efe6",
           padding: "48px 56px 40px",
           fontFamily: "sans-serif",
           borderTop: `10px solid ${color}`,
@@ -76,7 +77,7 @@ export async function GET(req: Request) {
 
         <div style={{ display: "flex", fontSize: 40, fontWeight: 700, color, marginTop: 22, letterSpacing: "-0.02em" }}>{t.verdict[r.verdict.level]}</div>
         {youGet && (
-          <div style={{ display: "flex", fontSize: 28, fontWeight: 600, color: "#e5e7eb", marginTop: 8 }}>{youGet.replace("≈", "~")}</div>
+          <div style={{ display: "flex", fontSize: 28, fontWeight: 600, color: "#f3efe6", marginTop: 8 }}>{youGet.replace("≈", "~")}</div>
         )}
 
         <div style={{ display: "flex", marginTop: 22, gap: 18 }}>
@@ -102,9 +103,9 @@ export async function GET(req: Request) {
           ))}
         </div>
 
-        <div style={{ display: "flex", marginTop: "auto", justifyContent: "space-between", fontSize: 20, color: "#64748b" }}>
-          <div style={{ display: "flex" }}>{t.attribution} · exitlight.netlify.app</div>
-          <div style={{ display: "flex" }}>{lang === "pt" ? "Não é recomendação de investimento" : "Not financial advice"}</div>
+        <div style={{ display: "flex", marginTop: "auto", justifyContent: "space-between", fontSize: 20, color: "#9a9488" }}>
+          <div style={{ display: "flex" }}>{t.by} {AUTHOR_CREDIT} · {t.attribution}</div>
+          <div style={{ display: "flex" }}>exitlight.netlify.app · {lang === "pt" ? "Não é recomendação de investimento" : "Not financial advice"}</div>
         </div>
       </div>
     ),

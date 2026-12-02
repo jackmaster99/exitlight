@@ -2,6 +2,11 @@
 
 **Live app:** [https://exitlight.netlify.app](https://exitlight.netlify.app)
 
+## Author
+
+Built by [@jackmaster273](https://x.com/jackmaster273).
+
+
 **Know if you can sell before you buy.**  
 **Saiba se dá pra vender antes de comprar.**
 
