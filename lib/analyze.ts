@@ -2,6 +2,7 @@
 import { cgGet, gtPoolUrl, gtTokenUrl } from "./cg";
 import { getConfig } from "./config";
 import { evaluate } from "./rules";
+import { getMintInfo } from "./solana";
 import type { Facts, InsiderSells, Source, TokenReport, Trades24h } from "./types";
 
 const num = (v: unknown): number | null => {
@@ -49,6 +50,23 @@ export function volumeTrendFromOhlcv(
   return { changePct: ((last6 - baseline6) / baseline6) * 100, last6, prev18 };
 }
 
+/**
+ * Picks the pool people actually exit through. Reported reserves can be wildly inflated on copycat pools
+ * (e.g. a junk token paired with SOL or USDC shows billions), so we don't trust the biggest reserve alone:
+ * only pools with real trading (at least 25% of the busiest pool's 24h volume) compete, and the deepest of those wins.
+ */
+export function pickExitPool(poolList: any[]): any | null {
+  const reserve = (p: any) => num(p?.attributes?.reserve_in_usd) ?? 0;
+  const vol = (p: any) => num(p?.attributes?.volume_usd?.h24) ?? 0;
+  if (!poolList.length) return null;
+  // Order-book style pools (e.g. Manifest) report no reserve at all: their depth is unknown, so they can't be "the" exit pool.
+  const known = poolList.filter((p) => reserve(p) > 0);
+  const all = known.length ? known : poolList;
+  const maxVol = Math.max(...all.map(vol));
+  const pool = maxVol > 0 ? all.filter((p) => vol(p) >= maxVol * 0.25) : all;
+  return pool.reduce((b, p) => (reserve(p) > reserve(b) ? p : b), pool[0]);
+}
+
 export async function analyzeToken(mint: string, opts: { sampleSellUsd?: number; includeTrades?: boolean; light?: boolean; now?: string } = {}): Promise<TokenReport> {
   const cfg = getConfig();
   const sources: TokenReport["sources"] = {};
@@ -57,12 +75,14 @@ export async function analyzeToken(mint: string, opts: { sampleSellUsd?: number;
 
   // Top holders only needs the mint, so it starts together with the first batch (saves a round trip).
   const holdersP = cfg.keyed ? cgGet(`${N}/tokens/${mint}/top_holders`, "top-holders", {}, { timeoutMs: 6000, retries: 2 }).catch(() => null) : Promise.resolve(null);
-  const [info, poolsRes, tokenData] = await Promise.all([
+  const mintP = getMintInfo(mint);
+  const [info, poolsRes, tokenData, mintInfo] = await Promise.all([
     cgGet(`${N}/tokens/${mint}/info`, "token-info"),
     cgGet(`${N}/tokens/${mint}/pools`, "token-pools", { page: "1" })
       .then((r) => ({ ok: true as const, r }))
       .catch(() => ({ ok: false as const, r: null })),
     cgGet(`${N}/tokens/${mint}`, "token-data").catch(() => null),
+    mintP,
   ]);
   const poolsAvailable = poolsRes.ok;
   const pools = poolsRes.r;
@@ -73,18 +93,17 @@ export async function analyzeToken(mint: string, opts: { sampleSellUsd?: number;
   sources.info = { ...info.source, view: gtTokenUrl(mint) };
 
   const poolList: any[] = pools?.json?.data ?? [];
-  let best: any = null;
   let total = 0;
   let oldest: string | null = null;
   for (const p of poolList) {
-    const r = num(p.attributes?.reserve_in_usd) ?? 0;
-    total += r;
-    if (!best || r > (num(best.attributes?.reserve_in_usd) ?? 0)) best = p;
+    total += num(p.attributes?.reserve_in_usd) ?? 0;
     const c = p.attributes?.pool_created_at;
     if (c && (!oldest || Date.parse(c) < Date.parse(oldest))) oldest = c;
   }
+  const best = pickExitPool(poolList);
   if (pools) sources.pools = { ...pools.source, view: best ? gtPoolUrl(best.attributes.address) : gtTokenUrl(mint) };
 
+  if (mintInfo) sources.rpc = { endpoint: "POST getAccountInfo (Solana JSON-RPC)", docs: "https://solana.com/docs/rpc/http/getaccountinfo", view: `https://solscan.io/token/${mint}`, fetchedAt: new Date().toISOString() };
   const poolAddress: string | null = best?.attributes?.address ?? null;
   const wantTrades = Boolean(best && opts.includeTrades !== false);
   const [tradesRes, ohlcvRes, holdersRes] = await Promise.all([
@@ -171,8 +190,12 @@ export async function analyzeToken(mint: string, opts: { sampleSellUsd?: number;
     totalLiquidityUsd: !poolsAvailable ? null : tokenReserve ?? (poolList.length ? total : null),
     sampleSellUsd: opts.sampleSellUsd && opts.sampleSellUsd > 0 ? opts.sampleSellUsd : DEFAULT_SAMPLE_SELL_USD,
     oldestPoolCreatedAt: oldest,
-    mintAuthority: yn(a.mint_authority),
-    freezeAuthority: yn(a.freeze_authority),
+    // Solana itself is the source of truth for authorities; CoinGecko's field is only the fallback.
+    mintAuthority: mintInfo ? (mintInfo.mintAuthority ? "yes" : "no") : yn(a.mint_authority),
+    freezeAuthority: mintInfo ? (mintInfo.freezeAuthority ? "yes" : "no") : yn(a.freeze_authority),
+    authoritiesFromRpc: Boolean(mintInfo),
+    transferFeePct: mintInfo ? mintInfo.transferFeeBps / 100 : null,
+    riskyExtensions: mintInfo ? mintInfo.risky : null,
     isHoneypot: yn(a.is_honeypot),
     top10HolderPct: top10,
     topHolderPct,

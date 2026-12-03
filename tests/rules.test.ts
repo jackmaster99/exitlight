@@ -270,3 +270,29 @@ describe("heavy selling on a deep market", () => {
     expect(e.verdict.level).not.toBe("green");
   });
 });
+
+describe("Token-2022 features (read from the Solana mint account)", () => {
+  it("a 2.7% transfer fee makes an otherwise healthy token yellow", () => {
+    const e = evaluate({ ...healthy, transferFeePct: 2.69, riskyExtensions: [] });
+    expect(e.signals.find((x) => x.id === "transferfee")?.level).toBe("yellow");
+    expect(e.verdict.level).toBe("yellow");
+  });
+  it("a fee above 10% is red; a tiny fee is only shown", () => {
+    expect(evaluate({ ...healthy, transferFeePct: 25 }).verdict.level).toBe("red");
+    expect(evaluate({ ...healthy, transferFeePct: 0.3 }).verdict.level).toBe("green");
+  });
+  it("no signal is added when there is no fee or extension", () => {
+    const ids = evaluate({ ...healthy, transferFeePct: 0, riskyExtensions: [] }).signals.map((x) => x.id);
+    expect(ids).not.toContain("transferfee");
+    expect(ids).not.toContain("extensions");
+  });
+  it("a permanent delegate on an anonymous token is red, on a verified issuer asset only a notice", () => {
+    expect(evaluate({ ...healthy, riskyExtensions: ["permanentDelegate"] }).verdict.level).toBe("red");
+    const issuer = evaluate({ ...healthy, verifiedListed: true, riskyExtensions: ["permanentDelegate", "transferHook"] });
+    expect(issuer.signals.find((x) => x.id === "extensions")?.extra?.issuer).toBe(1);
+    expect(issuer.verdict.level).toBe("green");
+  });
+  it("a transfer hook alone is a caution", () => {
+    expect(evaluate({ ...healthy, riskyExtensions: ["transferHook"] }).verdict.level).toBe("yellow");
+  });
+});

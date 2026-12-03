@@ -12,6 +12,7 @@ export const THRESHOLDS = {
   honeypotMinBuys: 10, // many buys but zero sells in 24h = people may be unable to sell
   gtScore: { green: 70, yellow: 40 },
   volumeDropPct: { yellow: -70, red: -90 }, // 6h volume vs prior 18h baseline
+  transferFeePct: { green: 1, yellow: 10 }, // Token-2022 fee taken on every transfer: < 1% ok, 1-10% caution, > 10% danger
 } as const;
 
 /**
@@ -89,8 +90,9 @@ export function evaluateSignals(f: Facts): Signal[] {
   const issuer = Boolean(f.verifiedListed);
   for (const id of ["mint", "freeze"] as const) {
     const v = id === "mint" ? f.mintAuthority : f.freezeAuthority;
-    if (v === "yes" && issuer) out.push({ id, sourceKey: "info", value: v, extra: { issuer: 1 }, level: "yellow" });
-    else out.push({ id, sourceKey: "info", value: v, level: yesNo(v, "red") });
+    const sourceKey = f.authoritiesFromRpc ? "rpc" : "info";
+    if (v === "yes" && issuer) out.push({ id, sourceKey, value: v, extra: { issuer: 1 }, level: "yellow" });
+    else out.push({ id, sourceKey, value: v, level: yesNo(v, "red") });
   }
   if (f.isHoneypot !== null) out.push({ id: "honeypot", sourceKey: "info", value: f.isHoneypot, level: yesNo(f.isHoneypot, "red") });
 
@@ -171,11 +173,27 @@ export function evaluateSignals(f: Facts): Signal[] {
     out.push({ id: "insider", sourceKey: "trades", value: total, extra: { creator, topHolders }, level });
   }
 
+  // Token-2022 features that only show up on the Solana mint account itself. Only shown when present.
+  if (f.transferFeePct != null && f.transferFeePct > 0) {
+    const pct = f.transferFeePct;
+    out.push({ id: "transferfee", sourceKey: "rpc", value: round(pct, 2), level: pct > THRESHOLDS.transferFeePct.yellow ? "red" : pct >= THRESHOLDS.transferFeePct.green ? "yellow" : "green" });
+  }
+  if (f.riskyExtensions && f.riskyExtensions.length) {
+    const hard = f.riskyExtensions.some((e) => e === "permanentDelegate" || e === "pausable" || e === "nonTransferable");
+    out.push({
+      id: "extensions",
+      sourceKey: "rpc",
+      value: f.riskyExtensions.join(","),
+      extra: issuer ? { issuer: 1 } : undefined,
+      level: issuer ? "yellow" : hard ? "red" : "yellow",
+    });
+  }
+
   return out;
 }
 
 /** Signals that, on their own, block an easy exit. */
-const EXIT_CRITICAL = new Set(["liquidity", "slippage", "freeze", "honeypot", "sells", "liqdrop", "insider"]);
+const EXIT_CRITICAL = new Set(["liquidity", "slippage", "freeze", "honeypot", "sells", "liqdrop", "insider", "transferfee", "extensions"]);
 
 function holdersLevel(level: Level, deepMarket: boolean, top1: number | null): { level: Level; extra: Record<string, number | null> } {
   // Top-10 shares include liquidity-pool vaults, exchanges and locked team wallets, so on a deep market

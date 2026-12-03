@@ -27,7 +27,8 @@ Most token checkers answer "is this safe to buy?". Beginners get hurt on the oth
 - **Cost to sell your actual size.** Choose a sale size (or, in wallet mode, your whole holding) and see the estimated price impact.
 - **Exit blockers.** Freeze authority, honeypot flags, zero sells despite many buys, dead markets.
 - **Context.** Market age, holder concentration, mint authority and the GeckoTerminal score.
-- **Copycat protection.** Name search ranks CoinGecko-listed tokens first, and caps any pool's liquidity at the token-level reserve, so a fake pool with a worthless quote token can't look "deep".
+- **Hidden token powers.** Token-2022 fees on every sale and mint-level powers (permanent delegate, pause, transfer hook) are read straight from the Solana mint account.
+- **Copycat protection.** Name search ranks CoinGecko-listed tokens first. The "exit pool" is the deepest pool among those that actually trade (at least 25% of the busiest pool's 24h volume), and its liquidity is capped at the token-level reserve, so a fake pool pairing a junk token with SOL or USDC (reported reserves of billions) can't look "deep". Order-book pools that report no reserve are never picked.
 
 ## How the verdict works
 
@@ -41,6 +42,8 @@ A deterministic rules engine (`lib/rules.ts`, unit-tested in `tests/`) turns fac
 | Mint authority | none | – | live |
 | Freeze authority | none | – | live |
 | Honeypot flag | no | – | yes |
+| Token-2022 transfer fee (read from the mint account) | none or < 1% | 1 – 10% | > 10% |
+| Token-2022 powers: permanent delegate, pausable, non-transferable, transfer hook, frozen-by-default accounts | none | hook or frozen-by-default | permanent delegate, pausable or non-transferable (a notice only for verified issuer assets) |
 | Top-10 holders share (and largest holder, with key) | ≤ 50% (≤ 20%) | ≤ 80% (≤ 50%) | above |
 | 24h trades on best pool | people are selling; unique wallets shown | sells > 70% of volume | no trades, or ≥ 10 buys and 0 sells |
 | GeckoTerminal score | ≥ 70 | 40 – 70 | < 40 |
@@ -75,7 +78,8 @@ Every signal in the UI shows its endpoint, a link to the endpoint docs and a lin
 
 - **Solana onchain data:** every signal is about Solana tokens, pools and trades (CoinGecko onchain, network `solana`).
 - **Solana JSON-RPC** (`lib/solana.ts`):
-  - `getAccountInfo` tells a token mint (SPL Token or Token-2022) apart from a wallet.
+  - `getAccountInfo` tells a token mint (SPL Token or Token-2022) apart from a wallet, and reads the mint's authorities and Token-2022 extensions (transfer fee, permanent delegate, pausable, transfer hook). Solana is the source of truth for mint and freeze authority; CoinGecko's field is only a fallback when RPC is unreachable.
+  - `getEpochInfo` decides which Token-2022 transfer fee is in force right now.
   - `getTokenAccountsByOwner` lists wallet tokens across both token programs when no API key is set.
 - **Wallet connect:** "Use my wallet" asks an injected Solana wallet for the public key only. No signature, no transaction, and nothing leaves your device except the public address.
 
@@ -102,9 +106,9 @@ npm test                       # rules engine + fixture tests
 | `WALLET_ANALYZE_LIMIT` | 6 with a key, 3 keyless (full reports in wallet mode) |
 | `SITE_URL` | used for share-card links (Vercel sets `VERCEL_URL`) |
 
-### Deploy on Vercel
+### Deploy
 
-Import the repo, add `COINGECKO_API_KEY` as an environment variable, and deploy. No other configuration is needed.
+The live site runs on **Netlify** (Next.js via OpenNext, see `netlify.toml`): connect the repo, add `COINGECKO_API_KEY` as an environment variable, and deploy. It also runs unchanged on Vercel (import the repo, add the same variable). Set `SITE_URL` to your public URL so share-card links point at your site.
 
 ## Project layout
 

@@ -48,6 +48,12 @@ export interface Facts {
   volumePrev18hUsd?: number | null;
   /** Recent sells from the creator or a non-pool top holder. null = not checked. */
   insiderSells?: InsiderSells | null;
+  /** true = mint/freeze authority came from the Solana mint account itself, not CoinGecko. */
+  authoritiesFromRpc?: boolean;
+  /** Token-2022 transfer fee charged on every transfer/sale, in percent. null = unknown (RPC unavailable), 0 = none. */
+  transferFeePct?: number | null;
+  /** Token-2022 extensions that can restrict transfers (permanent delegate, pausable, hook...). null = unknown. */
+  riskyExtensions?: string[] | null;
   /** Reference "now" for age calculations (ISO). Injected for deterministic tests. */
   now: string;
 }
@@ -63,7 +69,9 @@ export type SignalId =
   | "sells"
   | "gtscore"
   | "liqdrop"
-  | "insider";
+  | "insider"
+  | "transferfee"
+  | "extensions";
 
 export interface Signal {
   id: SignalId;
@@ -71,7 +79,7 @@ export interface Signal {
   /** Machine values used by the UI to format text */
   value: number | string | null;
   extra?: Record<string, number | string | null>;
-  sourceKey: "info" | "pools" | "trades" | "holders" | "balances" | "ohlcv";
+  sourceKey: "info" | "pools" | "trades" | "holders" | "balances" | "ohlcv" | "rpc";
 }
 
 export interface Verdict {

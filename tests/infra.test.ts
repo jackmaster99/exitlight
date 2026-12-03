@@ -114,3 +114,47 @@ describe("number formatting for the sell simulation", () => {
     expect(fmtPct(12.34, "en")).toBe("12.3%");
   });
 });
+
+describe("pickExitPool", () => {
+  const pool = (name: string, reserve: number, vol: number) => ({ attributes: { name, reserve_in_usd: String(reserve), volume_usd: { h24: String(vol) } } });
+  it("ignores an inflated copycat pool with no real trading", async () => {
+    const { pickExitPool } = await import("@/lib/analyze");
+    const best = pickExitPool([pool("JUNK / SOL", 2_000_000_000, 1_700_000), pool("SOL / USDC", 17_000_000, 163_000_000), pool("SOL / USDC", 5_000_000, 35_000_000)]);
+    expect(best.attributes.name).toBe("SOL / USDC");
+    expect(best.attributes.reserve_in_usd).toBe("17000000");
+  });
+  it("prefers the pool that trades over a bigger one that is idle", async () => {
+    const { pickExitPool } = await import("@/lib/analyze");
+    const best = pickExitPool([pool("X / RAY", 388_000, 0), pool("X / SOL", 319_000, 60_000)]);
+    expect(best.attributes.name).toBe("X / SOL");
+  });
+  it("never picks an order-book pool that reports no reserve", async () => {
+    const { pickExitPool } = await import("@/lib/analyze");
+    const noReserve = { attributes: { name: "USDG / USDC", reserve_in_usd: null, volume_usd: { h24: "57000000" } } };
+    const best = pickExitPool([noReserve, pool("USDG / USDC", 17_000_000, 3_600_000), pool("USDG / ONYC", 2_000_000, 8_400_000)]);
+    expect(best.attributes.reserve_in_usd).toBe("17000000");
+  });
+  it("falls back to the deepest pool when nothing has traded, and handles an empty list", async () => {
+    const { pickExitPool } = await import("@/lib/analyze");
+    expect(pickExitPool([pool("A", 10, 0), pool("B", 50, 0)]).attributes.name).toBe("B");
+    expect(pickExitPool([])).toBeNull();
+  });
+});
+
+describe("EN/PT parity", () => {
+  it("every signal id has a title and a non-empty sentence in both languages", async () => {
+    const { SIGNAL_TITLE } = await import("@/lib/i18n");
+    const base = { liquidity: 50_000, slippage: 1, age: 10, mint: "yes", freeze: "yes", honeypot: "yes", holders: 60, sells: 50, gtscore: 50, liqdrop: -50, insider: 1, transferfee: 2, extensions: "permanentDelegate,transferHook" } as Record<string, number | string>;
+    for (const id of Object.keys(SIGNAL_TITLE)) {
+      expect(SIGNAL_TITLE[id as keyof typeof SIGNAL_TITLE].en.length).toBeGreaterThan(3);
+      expect(SIGNAL_TITLE[id as keyof typeof SIGNAL_TITLE].pt.length).toBeGreaterThan(3);
+      for (const level of ["green", "yellow", "red"] as const) {
+        const en = describeSignal({ id: id as never, level, value: base[id], sourceKey: "info", extra: { sellUsd: 500, buys: 5, sells: 5, uniqueSellers: 2, reason: "ok", creator: 1, topHolders: 0 } }, "en");
+        const pt = describeSignal({ id: id as never, level, value: base[id], sourceKey: "info", extra: { sellUsd: 500, buys: 5, sells: 5, uniqueSellers: 2, reason: "ok", creator: 1, topHolders: 0 } }, "pt");
+        expect(en.text.length).toBeGreaterThan(5);
+        expect(pt.text.length).toBeGreaterThan(5);
+        expect(pt.text).not.toBe(en.text);
+      }
+    }
+  });
+});

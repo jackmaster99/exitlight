@@ -80,3 +80,56 @@ export async function listWalletTokens(owner: string): Promise<WalletTokenAccoun
   }
   return [...merged.values()];
 }
+
+export interface MintInfo {
+  program: "spl-token" | "spl-token-2022";
+  /** true = an authority key is still set (can mint / can freeze) */
+  mintAuthority: boolean;
+  freezeAuthority: boolean;
+  /** Token-2022 only. Transfer fee currently in force, in basis points. */
+  transferFeeBps: number;
+  /** Token-2022 extensions that can restrict or reroute transfers. */
+  risky: Array<"permanentDelegate" | "pausable" | "nonTransferable" | "transferHook" | "defaultFrozen">;
+}
+
+/** Reads the mint account straight from Solana (source of truth for authorities and Token-2022 extensions). null = RPC unavailable or not a mint. */
+export async function getMintInfo(mint: string, waitMs = 3500): Promise<MintInfo | null> {
+  try {
+    // Public RPC can be slow; this check is optional, so never hold the report up for long.
+    const r = await Promise.race([
+      rpc<any>("getAccountInfo", [mint, { encoding: "jsonParsed" }]),
+      new Promise<never>((_, rej) => setTimeout(() => rej(new Error("rpc wait")), waitMs)),
+    ]);
+    const v = r?.value;
+    const info = v?.data?.parsed?.info;
+    if (!v || v.data?.parsed?.type !== "mint" || !info) return null;
+    if (v.owner !== TOKEN_PROGRAM && v.owner !== TOKEN_2022_PROGRAM) return null;
+    const ext: any[] = Array.isArray(info.extensions) ? info.extensions : [];
+    const has = (name: string) => ext.find((e) => e?.extension === name);
+    let bps = 0;
+    const fee = has("transferFeeConfig")?.state;
+    if (fee) {
+      // The "newer" fee applies once its epoch starts; until then the "older" one is in force.
+      const epoch = Number((await rpc<any>("getEpochInfo", []).catch(() => null))?.epoch);
+      const newer = Number(fee.newerTransferFee?.transferFeeBasisPoints) || 0;
+      const older = Number(fee.olderTransferFee?.transferFeeBasisPoints) || 0;
+      bps = Number.isFinite(epoch) ? (Number(fee.newerTransferFee?.epoch) <= epoch ? newer : older) : Math.max(newer, older);
+    }
+    const risky: MintInfo["risky"] = [];
+    if (has("permanentDelegate")?.state?.delegate) risky.push("permanentDelegate");
+    if (has("pausableConfig")) risky.push("pausable");
+    if (has("nonTransferable")) risky.push("nonTransferable");
+    const hook = has("transferHook")?.state?.programId;
+    if (hook) risky.push("transferHook");
+    if (has("defaultAccountState")?.state?.accountState === "frozen") risky.push("defaultFrozen");
+    return {
+      program: v.owner === TOKEN_PROGRAM ? "spl-token" : "spl-token-2022",
+      mintAuthority: Boolean(info.mintAuthority),
+      freezeAuthority: Boolean(info.freezeAuthority),
+      transferFeeBps: bps,
+      risky,
+    };
+  } catch {
+    return null;
+  }
+}

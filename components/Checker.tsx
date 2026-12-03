@@ -288,7 +288,7 @@ function SignalRow({ s, r, lang }: { s: Signal; r: TokenReport; lang: Lang }) {
       {src && (
         <p className="src small">
           {t.source}: <code>{src.endpoint}</code> · <a href={src.docs} target="_blank" rel="noreferrer">{t.docs}</a>
-          {src.view && <> · <a href={src.view} target="_blank" rel="noreferrer">{t.view}</a></>}
+          {src.view && <> · <a href={src.view} target="_blank" rel="noreferrer">{s.sourceKey === "rpc" ? (lang === "pt" ? "ver no Solscan" : "see it on Solscan") : t.view}</a></>}
           {s.id === "slippage" && <> · <i>{t.estimate}</i></>}
         </p>
       )}

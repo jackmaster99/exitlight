@@ -165,6 +165,8 @@ export const SIGNAL_TITLE: Record<SignalId, Record<Lang, string>> = {
   gtscore: { en: "GeckoTerminal score", pt: "Nota GeckoTerminal" },
   liqdrop: { en: "Is trading drying up?", pt: "A negociação está secando?" },
   insider: { en: "Is the creator or a big holder selling?", pt: "O criador ou um grande dono está vendendo?" },
+  transferfee: { en: "Is there a fee on every sale?", pt: "Tem taxa em toda venda?" },
+  extensions: { en: "Hidden token powers", pt: "Poderes escondidos no token" },
 };
 
 /** Headline value + one plain sentence for a signal. */
@@ -253,6 +255,30 @@ export function describe(s: Signal, lang: Lang): { value: string; text: string }
         L === "red" ? (pt ? `O volume do pool nas últimas 6h caiu ${p} em relação às 18h anteriores. O mercado pode estar secando.` : `Pool volume in the last 6 hours is down ${p} versus the previous 18 hours. The market may be drying up.`)
         : L === "yellow" ? (pt ? `O volume do pool nas últimas 6h caiu ${p} em relação às 18h anteriores.` : `Pool volume in the last 6 hours is down ${p} versus the previous 18 hours.`)
         : (pt ? `O volume do pool nas últimas 6h está estável ou maior (variação ${signed} em relação às 18h anteriores).` : `Pool volume in the last 6 hours is steady or higher (change ${signed} vs. the previous 18 hours).`) };
+    }
+    case "transferfee": {
+      const v = Number(s.value ?? 0);
+      const p = fmtPct(v, lang);
+      return { value: p, text:
+        L === "green" ? (pt ? `Este token cobra ${p} em cada transferência ou venda. É pouco, mas você recebe menos que o estimado.` : `This token takes ${p} of every transfer or sale. It's small, but you get a bit less than estimated.`)
+        : L === "yellow" ? (pt ? `Este token cobra ${p} em cada transferência ou venda, direto no próprio token. Você recebe menos do que a estimativa de preço mostra.` : `This token takes ${p} of every transfer or sale, built into the token itself. You'll receive less than the price estimate shows.`)
+        : (pt ? `Este token cobra ${p} em cada transferência ou venda. É uma taxa enorme: boa parte do que você vender fica pelo caminho.` : `This token takes ${p} of every transfer or sale. That's a huge fee: a big part of what you sell is lost on the way.`) };
+    }
+    case "extensions": {
+      const list = String(s.value ?? "").split(",").filter(Boolean);
+      const names: Record<string, [string, string]> = {
+        permanentDelegate: ["someone can take or burn tokens from any wallet", "alguém pode tirar ou queimar tokens de qualquer carteira"],
+        pausable: ["all transfers can be paused", "todas as transferências podem ser pausadas"],
+        nonTransferable: ["tokens can't be transferred at all", "os tokens não podem ser transferidos"],
+        transferHook: ["a custom program runs on every transfer and could block it", "um programa próprio roda em toda transferência e pode bloqueá-la"],
+        defaultFrozen: ["new token accounts start frozen", "contas novas do token já nascem congeladas"],
+      };
+      const txt = list.map((k) => (names[k] ? names[k][pt ? 1 : 0] : k)).join(pt ? "; " : "; ");
+      const short = list.length > 1 ? (pt ? `${list.length} poderes` : `${list.length} powers`) : pt ? "Sim" : "Yes";
+      if (s.extra?.issuer) return { value: pt ? `${short} (emissor)` : `${short} (issuer)`, text: pt ? `Este token tem recursos especiais do Token-2022 (${txt}). Em ativos de emissor conhecido isso é normal e não pesa no veredito, mas saiba que existe.` : `This token has special Token-2022 features (${txt}). That's normal for assets from a known issuer and doesn't count against the verdict, but you should know it exists.` };
+      return { value: short, text: L === "red"
+        ? (pt ? `Este token tem poderes que podem prender seu dinheiro: ${txt}.` : `This token has powers that can trap your money: ${txt}.`)
+        : (pt ? `Este token tem um recurso especial do Token-2022 que merece atenção: ${txt}.` : `This token has a Token-2022 feature worth a look: ${txt}.`) };
     }
     case "insider": {
       const v = s.value as number | null;
