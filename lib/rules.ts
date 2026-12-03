@@ -132,7 +132,7 @@ export function evaluateSignals(f: Facts): Signal[] {
       value: round(sellShare * 100, 1),
       // On a deep market, many different wallets selling at the same time proves the exit works; the heavy
       // sell share is shown as a caution only.
-      extra: { buys: t.buys, sells: t.sells, uniqueSellers: t.uniqueSellers ?? 0, reason, ...(reason === "heavy_selling" && deepMarket && (t.uniqueSellers ?? 0) >= 10 ? { informational: 1 } : {}) },
+      extra: { buys: t.buys, sells: t.sells, uniqueSellers: t.uniqueSellers ?? 0, reason, ...(t.windowHours != null ? { windowH: t.windowHours } : {}), ...(reason === "heavy_selling" && deepMarket && (t.uniqueSellers ?? 0) >= 10 ? { informational: 1 } : {}) },
       level,
     });
   } else {
@@ -170,7 +170,7 @@ export function evaluateSignals(f: Facts): Signal[] {
     const { creator, topHolders } = f.insiderSells;
     const total = creator + topHolders;
     const level: Level = creator > 0 && topHolders > 0 ? "red" : total > 0 ? "yellow" : "green";
-    out.push({ id: "insider", sourceKey: "trades", value: total, extra: { creator, topHolders }, level });
+    out.push({ id: "insider", sourceKey: "trades", value: total, extra: { creator, topHolders, ...(f.trades24h?.windowHours != null ? { windowH: f.trades24h.windowHours } : {}) }, level });
   }
 
   // Token-2022 features that only show up on the Solana mint account itself. Only shown when present.

@@ -121,10 +121,13 @@ export async function analyzeToken(mint: string, opts: { sampleSellUsd?: number;
     sources.trades = { ...tradesRes.source, view: poolAddress ? gtPoolUrl(poolAddress) : gtTokenUrl(mint) };
     const cutoff = Date.parse(now) - 86_400_000;
     const unique = new Set<string>();
-    const agg = { buys: 0, sells: 0, buyUsd: 0, sellUsd: 0, uniqueSellers: 0 };
+    const agg: Trades24h = { buys: 0, sells: 0, buyUsd: 0, sellUsd: 0, uniqueSellers: 0 };
+    let oldestTs = Infinity;
     for (const tr of tradesRes.json?.data ?? []) {
       const x = tr.attributes ?? {};
-      if (Date.parse(x.block_timestamp) < cutoff) continue;
+      const ts = Date.parse(x.block_timestamp);
+      if (ts < cutoff) continue;
+      if (ts < oldestTs) oldestTs = ts;
       const usd = num(x.volume_in_usd) ?? 0;
       if (x.from_token_address === mint) {
         agg.sells++;
@@ -140,6 +143,8 @@ export async function analyzeToken(mint: string, opts: { sampleSellUsd?: number;
       }
     }
     agg.uniqueSellers = unique.size;
+    // The trades endpoint returns at most 300 trades. When the sample is full, it spans less than 24h on busy tokens.
+    if (agg.buys + agg.sells >= 300 && Number.isFinite(oldestTs)) agg.windowHours = Math.max(0.1, Math.round(((Date.parse(now) - oldestTs) / 3_600_000) * 10) / 10);
     trades24h = agg;
   }
 

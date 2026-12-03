@@ -16,6 +16,8 @@ export interface Trades24h {
   buyUsd: number;
   sellUsd: number;
   uniqueSellers: number;
+  /** Set when CoinGecko returned its maximum of 300 trades: the sample then covers only the most recent N hours, not a full 24h. */
+  windowHours?: number;
 }
 
 export interface InsiderSells {

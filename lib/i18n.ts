@@ -234,9 +234,12 @@ export function describe(s: Signal, lang: Lang): { value: string; text: string }
       const b = s.extra?.buys ?? 0, se = s.extra?.sells ?? 0, u = Number(s.extra?.uniqueSellers ?? 0);
       if (reason === "unavailable") return { value: "—", text: pt ? "Negociações recentes indisponíveis. Não inventamos um número." : "Recent trades not available. We aren't guessing a number." };
       if (reason === "no_trades") return { value: pt ? "Parado" : "Dead", text: pt ? "Nenhuma negociação nas últimas 24h. Ninguém está comprando nem vendendo." : "No trades in the last 24h. Nobody is buying or selling." };
-      if (reason === "no_sells") return { value: pt ? "0 vendas" : "0 sells", text: pt ? `${b} compras e nenhuma venda em 24h. Isso pode significar que ninguém consegue vender.` : `${b} buys and zero sells in 24h. That can mean nobody is able to sell.` };
+      if (reason === "no_sells") return { value: pt ? "0 vendas" : "0 sells", text: pt ? `${b} compras e nenhuma venda nas negociações recentes. Isso pode significar que ninguém consegue vender.` : `${b} buys and zero sells in recent trades. That can mean nobody is able to sell.` };
       const share = pct(s.value as number, lang);
-      const who = u > 0 ? (pt ? ` ${se} vendas de ${u} carteira${u === 1 ? "" : "s"} diferente${u === 1 ? "" : "s"} nas últimas 24h.` : ` ${se} successful sell${se === 1 ? "" : "s"} from ${u} unique wallet${u === 1 ? "" : "s"} in the last 24 hours.`) : "";
+      const wh = s.extra?.windowH != null ? Number(s.extra.windowH) : null;
+      const whTxt = wh == null ? null : wh < 1 ? (pt ? `${Math.max(1, Math.round(wh * 60))} minutos` : `${Math.max(1, Math.round(wh * 60))} minutes`) : (pt ? `${String(wh).replace(".", ",")} horas` : `${wh} hours`);
+      const span = whTxt == null ? (pt ? "nas últimas 24h" : "in the last 24 hours") : (pt ? `nas últimas 300 negociações (cerca de ${whTxt})` : `in the latest 300 trades (about ${whTxt})`);
+      const who = u > 0 ? (pt ? ` ${se} vendas de ${u} carteira${u === 1 ? "" : "s"} diferente${u === 1 ? "" : "s"} ${span}.` : ` ${se} successful sell${se === 1 ? "" : "s"} from ${u} unique wallet${u === 1 ? "" : "s"} ${span}.`) : "";
       return { value: pt ? `${se} vendas / ${b} compras` : `${se} sells / ${b} buys`, text:
         L === "yellow" ? (pt ? `${share} do volume recente é venda. Muita gente saindo, o preço pode estar caindo.` : `${share} of recent volume is selling. Lots of people are exiting; the price may be falling.`) + who
         : (pt ? `Sim: pessoas estão conseguindo vender (${share} do volume recente é venda).` : `Yes: people are managing to sell (${share} of recent volume is sells).`) + who };
@@ -289,9 +292,11 @@ export function describe(s: Signal, lang: Lang): { value: string; text: string }
       if (c) bits.push(pt ? `${c} venda${c === 1 ? "" : "s"} do criador` : `${c} sell${c === 1 ? "" : "s"} from the creator`);
       if (th) bits.push(pt ? `${th} de um grande dono` : `${th} from a large holder`);
       const who = bits.join(pt ? " e " : " and ");
+      const w = s.extra?.windowH != null;
+      const spanPt = w ? "nas negociações mais recentes" : "nas últimas 24h", spanEn = w ? "in the most recent trades" : "in the last 24 hours";
       return { value: String(v), text: L === "red"
-        ? (pt ? `Alerta: ${who} nas últimas 24h. Quem criou ou concentra tokens está saindo.` : `Warning: ${who} in the last 24 hours. The creator or a concentrated holder is exiting.`)
-        : (pt ? `Atenção: ${who} nas últimas 24h.` : `Attention: ${who} in the last 24 hours.`) };
+        ? (pt ? `Alerta: ${who} ${spanPt}. Quem criou ou concentra tokens está saindo.` : `Warning: ${who} ${spanEn}. The creator or a concentrated holder is exiting.`)
+        : (pt ? `Atenção: ${who} ${spanPt}.` : `Attention: ${who} ${spanEn}.`) };
     }
   }
 }
